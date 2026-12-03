@@ -98,6 +98,20 @@ Tailscale を使うと、家のルーターの設定をいじらずに、友達�
   $e = Get-ChildItem "$env:USERPROFILE\Downloads", ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter Lodge.exe -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1; & $e.FullName -- --join=100.87.199.80 --log --log-every=2
   ```
 
+- それでも 1 秒に数コマしか動かないとき（Windows）：描き方を替えて試します。Lodge を閉じてから次のどちらかを貼り、立ったまま 20〜30 秒待って、設定の「確かめ用の数字」で左上の fps を見てください。はじめての描き方は起動に数分かかることがあります（2026-12-04、HD 620 で OpenGL が ANGLE に回され、1 秒に 1〜2 コマだった。起動のときの診断は 1 コマを 33 ms までしか数えず 30 fps と出ていた）。
+
+  Direct3D 12（軽い描き方）
+
+  ```powershell
+  $e = Get-ChildItem "$env:USERPROFILE\Downloads", ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter Lodge.exe -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1; & $e.FullName --rendering-method mobile --rendering-driver d3d12 -- --join=100.87.199.80 --log --log-every=2
+  ```
+
+  Vulkan（軽い描き方）
+
+  ```powershell
+  $e = Get-ChildItem "$env:USERPROFILE\Downloads", ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter Lodge.exe -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1; & $e.FullName --rendering-method mobile --rendering-driver vulkan -- --join=100.87.199.80 --log --log-every=2
+  ```
+
 **Windows で、HUD は出るのに景色が真っ暗**
 - 起動して数秒で、ゲームが自分で直します。まず「色の照り返し」を、それでも暗ければ「明るい所の光のにじみ」を切ります（このパソコンでは次からも切ったまま。Esc の設定で入れ直すと、また真っ暗になることがあります）。
 - それでも真っ暗なら、描き方を替えて起動し直します（Vulkan → Direct3D 12 → OpenGL の順）。一度ウィンドウが閉じて、また開きます。
