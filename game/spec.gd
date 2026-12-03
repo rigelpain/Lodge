@@ -25,6 +25,7 @@ var main: Node   # main.gd
 var _t := 0.0
 var _frames := 0
 var _span_t := 0.0
+var _last_us := 0   # 前のコマの実時間。fps は Godot の dt でなく実時間で測る
 var _looked := false   # 真っ暗かを見た
 var _looking := false  # 真っ暗かを見ている途中（照り返しなどを切って読み直している間は、速さを測らない）
 var _key := ""
@@ -64,6 +65,12 @@ func _ready() -> void:
 
 
 func _process(dt: float) -> void:
+	# dt は物理の追いつきの上限（max_physics_steps_per_frame）で 1 コマ 33 ms ほどに縮められるので、遅いパソコンでも 30 fps と出てしまう
+	# （2026-12-04、HD 620 で本当は 1〜2 fps なのに、どの段でも 30.0 と出た）。実時間で数える
+	var now := Time.get_ticks_usec()
+	if _last_us > 0:
+		dt = (now - _last_us) / 1e6
+	_last_us = now
 	if (not get_window().has_focus() and not main.args.has("spec")) or get_tree().paused:
 		_t = 0.0   # 裏にいる間は遅くなるので、手前に戻ってから測り直す
 		_frames = 0

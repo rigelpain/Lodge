@@ -751,6 +751,11 @@ func _ready() -> void:
 			sp.name = "Spec"
 			sp.main = self
 			add_child(sp)
+		if args.has("weigh"):   # 重さ調べ（弱いパソコンで、何がどれだけ重いかをログに書く。weigh.gd）
+			var wg := preload("res://weigh.gd").new()
+			wg.name = "Weigh"
+			wg.main = self
+			add_child(wg)
 	var hp := preload("res://host_panel.gd").new()   # ホストの操作（設定の画面の中。ホストのときだけ出る）
 	hp.name = "HostPanel"
 	hp.main = self
