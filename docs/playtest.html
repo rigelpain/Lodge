@@ -126,6 +126,16 @@
         </ul>
       </details>
       <details>
+        <summary>Windows で起動にとても時間がかかる・応答なしで落ちる</summary>
+        <ul>
+          <li>古いノートの内蔵 GPU（Intel HD Graphics 620 など）だと、はじめての起動で絵の部品の組み立てに何分もかかり、「応答なし」になることがあります。</li>
+          <li>軽い描き方（OpenGL）で起動してみてください。スタートボタンを右クリック →「ターミナル」を開き、次を貼って Enter。ダウンロードとデスクトップから <code>Lodge.exe</code> を探して起動します。
+            <div class="pt-code"><code>$e = Get-ChildItem "$env:USERPROFILE\Downloads", ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter Lodge.exe -ErrorAction SilentlyContinue | Select-Object -First 1; &amp; $e.FullName --rendering-method gl_compatibility</code><button type="button" class="pt-copy" data-copy="$e = Get-ChildItem &quot;$env:USERPROFILE\Downloads&quot;, ([Environment]::GetFolderPath(&#x27;Desktop&#x27;)) -Recurse -Filter Lodge.exe -ErrorAction SilentlyContinue | Select-Object -First 1; &amp; $e.FullName --rendering-method gl_compatibility">写す</button></div>
+          </li>
+          <li>OpenGL でも動かないときは、下の「Windows でログを送る」でログを送ってください。</li>
+        </ul>
+      </details>
+      <details>
         <summary>Windows でログを送る（落ちた・応答なし・真っ暗のまま）</summary>
         <ul>
           <li>ゲームを閉じてから、スタートボタンを右クリック →「ターミナル」（または「Windows PowerShell」）を開き、次を貼って Enter。デスクトップに <code>lodge-logs.zip</code> ができ、その場所が開くので、それを送ってください（デスクトップが OneDrive の中にあるパソコンでも、そこへ作ります）。

@@ -99,6 +99,14 @@ Tailscale を使うと、家のルーターの設定をいじらずに、友達�
 - それでも真っ暗なら、`%APPDATA%\Godot\app_userdata\Lodge\logs\godot.log` を送ってください（送り方は下の「Windows でログを送る」）。
 - 設定の「確かめ用の数字（fps・通信）」を入れると、左上に通信の往復の時間（ms）が出ます。100 ms を大きく超えるときは、Wi-Fi から有線にすると良くなることがあります。
 
+**Windows で起動にとても時間がかかる・応答なしで落ちる**
+- 古いノートの内蔵 GPU（Intel HD Graphics 620 など）だと、はじめての起動で Vulkan の絵の部品の組み立てに何分もかかり、「応答なし」になることがあります（2026-12-04、借りた Windows で 7 分かかって落ちた。ログは空で、組み立てた部品の蓄えだけが 5 分後に書かれていた）。
+- 軽い描き方（OpenGL）で起動してみてください。PowerShell に次を貼ると、ダウンロードとデスクトップから `Lodge.exe` を探して起動します。
+
+  ```powershell
+  $e = Get-ChildItem "$env:USERPROFILE\Downloads", ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter Lodge.exe -ErrorAction SilentlyContinue | Select-Object -First 1; & $e.FullName --rendering-method gl_compatibility
+  ```
+
 **Windows でログを送る（落ちた・応答なし・真っ暗のまま）**
 - ゲームを閉じてから PowerShell（スタートボタンを右クリック →「ターミナル」）に次を貼ると、デスクトップに `lodge-logs.zip` ができ、その場所が開きます。それを送ってください（デスクトップが OneDrive の中にあるパソコンでも、そこへ作ります。`$env:USERPROFILE\Desktop` だとそのフォルダがなく失敗した）。
 
