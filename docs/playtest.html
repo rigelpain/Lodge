@@ -122,7 +122,21 @@
         <summary>Windows で、HUD は出るのに景色が真っ暗</summary>
         <ul>
           <li>起動して数秒で、ゲームが自分で描き方を替えて起動し直します（一度ウィンドウが閉じて、また開きます）。</li>
-          <li>それでも真っ暗なら <code>%APPDATA%\Godot\app_userdata\Lodge\logs\godot.log</code> を送ってください。</li>
+          <li>それでも真っ暗なら、下の「Windows でログを送る」でログを送ってください。</li>
+        </ul>
+      </details>
+      <details>
+        <summary>Windows でログを送る（落ちた・応答なし・真っ暗のまま）</summary>
+        <ul>
+          <li>ゲームを閉じてから、スタートボタンを右クリック →「ターミナル」（または「Windows PowerShell」）を開き、次を貼って Enter。デスクトップに <code>lodge-logs.zip</code> ができるので、それを送ってください。
+            <div class="pt-code"><code>Compress-Archive -Path "$env:APPDATA\Godot\app_userdata\Lodge\*" -DestinationPath "$env:USERPROFILE\Desktop\lodge-logs.zip" -Force</code><button type="button" class="pt-copy" data-copy="Compress-Archive -Path &quot;$env:APPDATA\Godot\app_userdata\Lodge\*&quot; -DestinationPath &quot;$env:USERPROFILE\Desktop\lodge-logs.zip&quot; -Force">写す</button></div>
+          </li>
+          <li>落ちたときの Windows 側の記録も見られます。次を貼って Enter すると「信頼性モニター」が開きます。赤い × の「Lodge.exe」を開いた画面のスクリーンショットも送ってください。
+            <div class="pt-code"><code>perfmon /rel</code><button type="button" class="pt-copy" data-copy="perfmon /rel">写す</button></div>
+          </li>
+          <li>ログのフォルダを自分で開くときは、次を貼って Enter。
+            <div class="pt-code"><code>explorer "$env:APPDATA\Godot\app_userdata\Lodge\logs"</code><button type="button" class="pt-copy" data-copy="explorer &quot;$env:APPDATA\Godot\app_userdata\Lodge\logs&quot;">写す</button></div>
+          </li>
         </ul>
       </details>
       <details>
