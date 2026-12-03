@@ -5,7 +5,7 @@ extends Node
 ## 1. 真っ暗か: 始まって少しして、HUD を 1 コマ隠して 3D だけの絵を読み、ほとんど黒なら、まず色の照り返し（SSIL）を切り、
 ##    まだ黒なら光のにじみ（glow）も切って読み直す（main.gd の calm。非数が広がって持ち越される疑い）。それで映れば、切ったまま遊ぶ
 ##    （GPU と描き方ごとに spec.cfg の [calm] に残し、次からも起動のときに切る）。それでも黒なら、切った分を戻し、描き方を次へ替えて起動し直す
-##    （Windows: Vulkan → Direct3D 12 → 軽い描き方の Direct3D 12 → OpenGL、ほか: ふだんの描き方 → OpenGL）。描き方は user://render.cfg に書き、
+##    （Windows: Vulkan → Direct3D 12 → OpenGL、ほか: ふだんの描き方 → OpenGL）。描き方は user://render.cfg に書き、
 ##    project.godot の application/config/project_settings_override で起動のときに読む。始まりは朝 10 時なので、夜の暗さと取り違えない
 ## 2. 速さ: 画面が手前にある間の fps を測り、GOOD_FPS に届かなければ 1 段軽くして測り直す。届くか、いちばん軽い段で終わり
 ##    （2026-11-02 代表「FPS が 30 以下。低いと画面酔いすんだよね」。上限は 60 なので、揺れても 30 を割らないよう少し上で見る）
@@ -178,7 +178,7 @@ func _is_black() -> bool:
 ## 試す描き方の順。それぞれ [描き方, Windows のドライバ]
 static func steps() -> Array:
 	if OS.get_name() == "Windows":
-		return [["forward_plus", "vulkan"], ["forward_plus", "d3d12"], ["mobile", "d3d12"], ["gl_compatibility", ""]]
+		return [["forward_plus", "vulkan"], ["forward_plus", "d3d12"], ["gl_compatibility", ""]]
 	return [["forward_plus", ""], ["gl_compatibility", ""]]
 
 
