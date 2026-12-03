@@ -96,8 +96,17 @@ Tailscale を使うと、家のルーターの設定をいじらずに、友達�
 **Windows で、HUD は出るのに景色が真っ暗**
 - 起動して数秒で、ゲームが自分で直します。まず「色の照り返し」を、それでも暗ければ「明るい所の光のにじみ」を切ります（このパソコンでは次からも切ったまま。Esc の設定で入れ直すと、また真っ暗になることがあります）。
 - それでも真っ暗なら、描き方を替えて起動し直します（Vulkan → Direct3D 12 → OpenGL の順）。一度ウィンドウが閉じて、また開きます。
-- それでも真っ暗なら、`%APPDATA%\Godot\app_userdata\Lodge\logs\godot.log` を送ってください。
+- それでも真っ暗なら、`%APPDATA%\Godot\app_userdata\Lodge\logs\godot.log` を送ってください（送り方は下の「Windows でログを送る」）。
 - 設定の「確かめ用の数字（fps・通信）」を入れると、左上に通信の往復の時間（ms）が出ます。100 ms を大きく超えるときは、Wi-Fi から有線にすると良くなることがあります。
+
+**Windows でログを送る（落ちた・応答なし・真っ暗のまま）**
+- ゲームを閉じてから PowerShell（スタートボタンを右クリック →「ターミナル」）に次を貼ると、デスクトップに `lodge-logs.zip` ができます。それを送ってください。
+
+  ```powershell
+  Compress-Archive -Path "$env:APPDATA\Godot\app_userdata\Lodge\*" -DestinationPath "$env:USERPROFILE\Desktop\lodge-logs.zip" -Force
+  ```
+
+- `perfmon /rel` で「信頼性モニター」が開きます。赤い × の「Lodge.exe」を開いた画面のスクリーンショットも送ってください。
 
 **ほかの人の画面と違うことがある（テスト中なので）**
 - 斜面の雪のボタンは、それぞれの画面で切れます（お財布に入るのはホストが決めた分だけ）。
