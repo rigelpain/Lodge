@@ -128,8 +128,8 @@
       <details>
         <summary>Windows でログを送る（落ちた・応答なし・真っ暗のまま）</summary>
         <ul>
-          <li>ゲームを閉じてから、スタートボタンを右クリック →「ターミナル」（または「Windows PowerShell」）を開き、次を貼って Enter。デスクトップに <code>lodge-logs.zip</code> ができるので、それを送ってください。
-            <div class="pt-code"><code>Compress-Archive -Path "$env:APPDATA\Godot\app_userdata\Lodge\*" -DestinationPath "$env:USERPROFILE\Desktop\lodge-logs.zip" -Force</code><button type="button" class="pt-copy" data-copy="Compress-Archive -Path &quot;$env:APPDATA\Godot\app_userdata\Lodge\*&quot; -DestinationPath &quot;$env:USERPROFILE\Desktop\lodge-logs.zip&quot; -Force">写す</button></div>
+          <li>ゲームを閉じてから、スタートボタンを右クリック →「ターミナル」（または「Windows PowerShell」）を開き、次を貼って Enter。デスクトップに <code>lodge-logs.zip</code> ができ、その場所が開くので、それを送ってください（デスクトップが OneDrive の中にあるパソコンでも、そこへ作ります）。
+            <div class="pt-code"><code>$d = "$([Environment]::GetFolderPath('Desktop'))\lodge-logs.zip"; Compress-Archive -Path "$env:APPDATA\Godot\app_userdata\Lodge\*" -DestinationPath $d -Force; explorer.exe /select,$d</code><button type="button" class="pt-copy" data-copy="$d = &quot;$([Environment]::GetFolderPath(&#x27;Desktop&#x27;))\lodge-logs.zip&quot;; Compress-Archive -Path &quot;$env:APPDATA\Godot\app_userdata\Lodge\*&quot; -DestinationPath $d -Force; explorer.exe /select,$d">写す</button></div>
           </li>
           <li>落ちたときの Windows 側の記録も見られます。次を貼って Enter すると「信頼性モニター」が開きます。赤い × の「Lodge.exe」を開いた画面のスクリーンショットも送ってください。
             <div class="pt-code"><code>perfmon /rel</code><button type="button" class="pt-copy" data-copy="perfmon /rel">写す</button></div>
