@@ -109,10 +109,10 @@ Tailscale を使うと、家のルーターの設定をいじらずに、友達�
   ```
 
 **Windows でログを送る（落ちた・応答なし・真っ暗のまま）**
-- ゲームを閉じてから PowerShell（スタートボタンを右クリック →「ターミナル」）に次を貼ると、デスクトップに `lodge-logs.zip` ができ、その場所が開きます。それを送ってください（デスクトップが OneDrive の中にあるパソコンでも、そこへ作ります。`$env:USERPROFILE\Desktop` だとそのフォルダがなく失敗した）。
+- PowerShell（スタートボタンを右クリック →「ターミナル」）に次を貼ると、デスクトップに `lodge-logs.zip` ができ、その場所が開きます。それを送ってください（ゲームが開いたまま・応答なしのままでも取れます。前の `Compress-Archive` だけのやり方は、開いている godot.log を読めず「別のプロセスで使用されている」で失敗した。デスクトップが OneDrive の中にあるパソコンでも、そこへ作ります。`$env:USERPROFILE\Desktop` だとそのフォルダがなく失敗した）。
 
   ```powershell
-  $d = "$([Environment]::GetFolderPath('Desktop'))\lodge-logs.zip"; Compress-Archive -Path "$env:APPDATA\Godot\app_userdata\Lodge\*" -DestinationPath $d -Force; explorer.exe /select,$d
+  $s = "$env:APPDATA\Godot\app_userdata\Lodge"; $t = "$env:TEMP\lodge-logs"; Remove-Item $t -Recurse -Force -ErrorAction SilentlyContinue; Get-ChildItem $s -Recurse -File | ForEach-Object { $o = $t + $_.FullName.Substring($s.Length); New-Item (Split-Path $o) -ItemType Directory -Force | Out-Null; try { $i = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite'); $w = [IO.File]::Create($o); $i.CopyTo($w) } catch {} finally { if ($w) { $w.Dispose() }; if ($i) { $i.Dispose() }; $i = $w = $null } }; $d = "$([Environment]::GetFolderPath('Desktop'))\lodge-logs.zip"; Compress-Archive -Path "$t\*" -DestinationPath $d -Force; explorer.exe /select,$d
   ```
 
 - `perfmon /rel` で「信頼性モニター」が開きます。赤い × の「Lodge.exe」を開いた画面のスクリーンショットも送ってください。
