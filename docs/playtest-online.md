@@ -92,6 +92,11 @@ Tailscale を使うと、家のルーターの設定をいじらずに、友達�
 - はじめて起動したときに、ゲームがパソコンの速さを測り、画質（軽さ）を合わせます（最初の 10〜20 秒ほど）。
 - それでも重いときは、Esc の設定の「画質（軽さ）」をいちばん軽い「ガビガビ」にしてください。景色が荒い粒になるかわりに、内蔵の GPU でも動きやすくなります。
 - Esc の設定で「3D の描画の解像度（軽さ）」を下げても軽くなります。
+- 画質を下げても重いとき（Windows）：Lodge を閉じてから PowerShell に次を貼ると、館内のホストにつないで起動し、1 コマにかかった時間（平均と最長）を 2 秒ごとにログに書きます。がくがくする所を 1 分ほど遊んだら、閉じずに「Windows でログを送る」で送ってください（2026-12-04、HD 620 で画質を最高から最低まで下げても 30 fps のままだったので、CPU が重いのか 30 で止まっているのかを見分けるため）。
+
+  ```powershell
+  $e = Get-ChildItem "$env:USERPROFILE\Downloads", ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter Lodge.exe -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1; & $e.FullName -- --join=100.87.199.80 --log --log-every=2
+  ```
 
 **Windows で、HUD は出るのに景色が真っ暗**
 - 起動して数秒で、ゲームが自分で直します。まず「色の照り返し」を、それでも暗ければ「明るい所の光のにじみ」を切ります（このパソコンでは次からも切ったまま。Esc の設定で入れ直すと、また真っ暗になることがあります）。
@@ -105,7 +110,7 @@ Tailscale を使うと、家のルーターの設定をいじらずに、友達�
 - それより前の版や、ほかの GPU で同じことが起きたら、軽い描き方（OpenGL）で起動してみてください。PowerShell に次を貼ると、ダウンロードとデスクトップから `Lodge.exe` を探して起動します。
 
   ```powershell
-  $e = Get-ChildItem "$env:USERPROFILE\Downloads", ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter Lodge.exe -ErrorAction SilentlyContinue | Select-Object -First 1; & $e.FullName --rendering-method gl_compatibility
+  $e = Get-ChildItem "$env:USERPROFILE\Downloads", ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter Lodge.exe -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1; & $e.FullName --rendering-method gl_compatibility
   ```
 
 **Windows でログを送る（落ちた・応答なし・真っ暗のまま）**
