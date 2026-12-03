@@ -101,7 +101,8 @@ Tailscale を使うと、家のルーターの設定をいじらずに、友達�
 
 **Windows で起動にとても時間がかかる・応答なしで落ちる**
 - 古いノートの内蔵 GPU（Intel HD Graphics 620 など）だと、はじめての起動で Vulkan の絵の部品の組み立てに何分もかかり、「応答なし」になることがあります（2026-12-04、借りた Windows で 7 分かかって落ちた。ログは空で、組み立てた部品の蓄えだけが 5 分後に書かれていた）。
-- 軽い描き方（OpenGL）で起動してみてください。PowerShell に次を貼ると、ダウンロードとデスクトップから `Lodge.exe` を探して起動します。
+- 2026-12-04 より後の版は、GPU の名前が Intel HD Graphics・Intel UHD Graphics なら、はじめての起動ですぐに軽い描き方（OpenGL）へ替えて起動し直します（`game/old_gpu.gd`。一度ウィンドウが閉じて、また開きます）。
+- それより前の版や、ほかの GPU で同じことが起きたら、軽い描き方（OpenGL）で起動してみてください。PowerShell に次を貼ると、ダウンロードとデスクトップから `Lodge.exe` を探して起動します。
 
   ```powershell
   $e = Get-ChildItem "$env:USERPROFILE\Downloads", ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter Lodge.exe -ErrorAction SilentlyContinue | Select-Object -First 1; & $e.FullName --rendering-method gl_compatibility

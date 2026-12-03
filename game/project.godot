@@ -7,9 +7,11 @@ config/name="Lodge"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.6")
 config/project_settings_override="user://render.cfg"
+run/flush_stdout_on_print=true
 
 [autoload]
 
+OldGpu="*res://old_gpu.gd"
 DayCycle="*res://daycycle.gd"
 Temperature="*res://temperature.gd"
 
