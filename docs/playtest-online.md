@@ -100,10 +100,10 @@ Tailscale を使うと、家のルーターの設定をいじらずに、友達�
 - 設定の「確かめ用の数字（fps・通信）」を入れると、左上に通信の往復の時間（ms）が出ます。100 ms を大きく超えるときは、Wi-Fi から有線にすると良くなることがあります。
 
 **Windows でログを送る（落ちた・応答なし・真っ暗のまま）**
-- ゲームを閉じてから PowerShell（スタートボタンを右クリック →「ターミナル」）に次を貼ると、デスクトップに `lodge-logs.zip` ができます。それを送ってください。
+- ゲームを閉じてから PowerShell（スタートボタンを右クリック →「ターミナル」）に次を貼ると、デスクトップに `lodge-logs.zip` ができ、その場所が開きます。それを送ってください（デスクトップが OneDrive の中にあるパソコンでも、そこへ作ります。`$env:USERPROFILE\Desktop` だとそのフォルダがなく失敗した）。
 
   ```powershell
-  Compress-Archive -Path "$env:APPDATA\Godot\app_userdata\Lodge\*" -DestinationPath "$env:USERPROFILE\Desktop\lodge-logs.zip" -Force
+  $d = "$([Environment]::GetFolderPath('Desktop'))\lodge-logs.zip"; Compress-Archive -Path "$env:APPDATA\Godot\app_userdata\Lodge\*" -DestinationPath $d -Force; explorer.exe /select,$d
   ```
 
 - `perfmon /rel` で「信頼性モニター」が開きます。赤い × の「Lodge.exe」を開いた画面のスクリーンショットも送ってください。
