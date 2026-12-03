@@ -5,7 +5,7 @@ extends Node
 ## 1. 真っ暗か: 始まって少しして、HUD を 1 コマ隠して 3D だけの絵を読み、ほとんど黒なら、まず色の照り返し（SSIL）を切り、
 ##    まだ黒なら光のにじみ（glow）も切って読み直す（main.gd の calm。非数が広がって持ち越される疑い）。それで映れば、切ったまま遊ぶ
 ##    （GPU と描き方ごとに spec.cfg の [calm] に残し、次からも起動のときに切る）。それでも黒なら、切った分を戻し、描き方を次へ替えて起動し直す
-##    （Windows: Vulkan → Direct3D 12 → OpenGL、ほか: ふだんの描き方 → OpenGL）。描き方は user://render.cfg に書き、
+##    （Windows: Vulkan → Direct3D 12 → 軽い描き方の Direct3D 12 → OpenGL、ほか: ふだんの描き方 → OpenGL）。描き方は user://render.cfg に書き、
 ##    project.godot の application/config/project_settings_override で起動のときに読む。始まりは朝 10 時なので、夜の暗さと取り違えない
 ## 2. 速さ: 画面が手前にある間の fps を測り、GOOD_FPS に届かなければ 1 段軽くして測り直す。届くか、いちばん軽い段で終わり
 ##    （2026-11-02 代表「FPS が 30 以下。低いと画面酔いすんだよね」。上限は 60 なので、揺れても 30 を割らないよう少し上で見る）
@@ -25,6 +25,7 @@ var main: Node   # main.gd
 var _t := 0.0
 var _frames := 0
 var _span_t := 0.0
+var _last_us := 0   # 前のコマの実時間。fps は Godot の dt でなく実時間で測る
 var _looked := false   # 真っ暗かを見た
 var _looking := false  # 真っ暗かを見ている途中（照り返しなどを切って読み直している間は、速さを測らない）
 var _key := ""
@@ -64,6 +65,12 @@ func _ready() -> void:
 
 
 func _process(dt: float) -> void:
+	# dt は物理の追いつきの上限（max_physics_steps_per_frame）で 1 コマ 33 ms ほどに縮められるので、遅いパソコンでも 30 fps と出てしまう
+	# （2026-12-04、HD 620 で本当は 1〜2 fps なのに、どの段でも 30.0 と出た）。実時間で数える
+	var now := Time.get_ticks_usec()
+	if _last_us > 0:
+		dt = (now - _last_us) / 1e6
+	_last_us = now
 	if (not get_window().has_focus() and not main.args.has("spec")) or get_tree().paused:
 		_t = 0.0   # 裏にいる間は遅くなるので、手前に戻ってから測り直す
 		_frames = 0
@@ -171,7 +178,7 @@ func _is_black() -> bool:
 ## 試す描き方の順。それぞれ [描き方, Windows のドライバ]
 static func steps() -> Array:
 	if OS.get_name() == "Windows":
-		return [["forward_plus", "vulkan"], ["forward_plus", "d3d12"], ["gl_compatibility", ""]]
+		return [["forward_plus", "vulkan"], ["forward_plus", "d3d12"], ["mobile", "d3d12"], ["gl_compatibility", ""]]
 	return [["forward_plus", ""], ["gl_compatibility", ""]]
 
 
