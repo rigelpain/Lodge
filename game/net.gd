@@ -128,9 +128,10 @@ func start(args: Dictionary) -> bool:
 		_back_to_start("host" if args.has("host") else "join")
 		return false
 	if not args.has("host"):
-		# つながらないときは 8 秒ほどであきらめる（ENet の既定は 30 秒ほど）。ホストがワールドを替えたあと（patient）は、ホストが
-		# 新しいワールドを作り終えるまで待つので長めに
-		var wait := 30000 if args.has("patient") else 8000
+		# つながらないときは 30 秒ほどであきらめる。はじめは 8 秒だったが、つなぎ始めてからワールドを読み終えるまで返事を受け取れないので、
+		# 弱いパソコンでは読み込みだけで 8 秒を過ぎて、ホストがいてもつながらなかった（2026-12-04、i5-7200U・HD 620 で
+		# 「つなぎにいく」から最初のコマまで 11 秒ほど。3 回のうち 2 回「つながらなかった」）。ホストがワールドを替えたあと（patient）も同じ 30 秒
+		var wait := 30000
 		peer.get_peer(1).set_timeout(0, wait / 2, wait)
 		boot.erase("patient")
 	multiplayer.multiplayer_peer = peer
