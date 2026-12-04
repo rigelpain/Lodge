@@ -27,6 +27,7 @@ var _dirty := 0
 var _on := false
 var _home: Viewport        # 層が元から描いていた窓（板を外すときは、ここへ戻す。custom_viewport は空にできない）
 var renders := 0           # 板を描き直した回数（確かめ用）
+var switches := 0          # 直に描くのから板に替えた回数（確かめ用）
 var why := {}              # 描き直した理由 → 回数（確かめ用。draw:<部品の名前>・stamp・other・size）
 
 
@@ -45,15 +46,17 @@ static func bump() -> void:
 	version += 1
 
 
-## 描き直しの合図なしに見た目が変わった（素材の値など）。n の層に板があれば、このコマに描き直す
-static func mark(n: Node) -> void:
+## 描き直しの合図なしに見た目が変わった（素材の値など）。n の層に板があれば、このコマに描き直す。
+## frames = 2 は、n の層の中で使っている小窓の絵が描き直されたとき（同じコマのどちらが先に描かれるか決まらないので、次のコマにも）
+static func mark(n: Node, frames := 1) -> void:
 	var p := n
 	while p and not (p is CanvasLayer):
 		p = p.get_parent()
 	if p and p.has_meta("canvas_cache"):
 		var c = p.get_meta("canvas_cache")
 		if is_instance_valid(c):
-			c._dirty = maxi(c._dirty, 1)
+			c._dirty = maxi(c._dirty, frames)
+			c._note("other")
 
 
 func _ready() -> void:
@@ -110,6 +113,7 @@ func set_on(v: bool) -> void:
 		layer.custom_viewport = vp
 		_show.visible = layer.visible
 		_dirty = 2
+		switches += 1
 	else:
 		layer.custom_viewport = _home
 		_show.visible = false
@@ -175,8 +179,23 @@ var _why_frame := -1
 var _why_now := {}
 
 
+## 直近 BUSY_N コマのうち、板の描き直しが要ったコマの数で、板を使うか決める。ほぼ毎コマ描き直すあいだ（滑っていて速さのリボンが
+## 毎コマ動くときなど）は、描き直しに板を貼る分が足されて直に描くより重いので、直に描く。直に描いているあいだも、要ったかどうかは数える
+const BUSY_N := 30
+const BUSY_OFF := 24   # これ以上なら直に描く
+const BUSY_ON := 12    # これ以下に落ち着いたら板に戻す
+var _hist := PackedByteArray()
+var _hist_i := 0
+var _busy_n := 0
+var _busy := false
+
+
 func _process(_dt: float) -> void:
-	set_on(not (bypass.is_valid() and bypass.call()) and _want)
+	if _busy_n >= BUSY_OFF:
+		_busy = true
+	elif _busy_n <= BUSY_ON:
+		_busy = false
+	set_on(_want and not _busy and not (bypass.is_valid() and bypass.call()))
 
 
 var _want := false
@@ -187,12 +206,25 @@ func want(v: bool) -> void:
 	set_on(v and not (bypass.is_valid() and bypass.call()))
 
 
-## 描く直前: 変わっていたら、このコマに板を描き直す
+## 描く直前: 変わっていたら、このコマに板を描き直す（直に描いているあいだは、描き直しが要ったかだけ数える）
 func _pre_draw() -> void:
+	if not _want:
+		return
+	if _hist.is_empty():
+		_hist.resize(BUSY_N)
 	if not _on:
+		var need := _dirty > 0 or version != _seen
+		_seen = version
+		_dirty = 0
+		var st0 := _make_stamp(_size())
+		if st0 != _stamp:
+			_stamp = st0
+			need = true
+		_count_busy(need)
 		return
 	_show.visible = layer.visible
 	if not layer.visible:
+		_count_busy(false)
 		return
 	var sz := _size()
 	if vp.size != sz:
@@ -207,6 +239,7 @@ func _pre_draw() -> void:
 		_stamp = st
 		_dirty = maxi(_dirty, 1)
 		_note("stamp")
+	_count_busy(_dirty > 0)
 	if _dirty > 0:
 		_dirty -= 1
 		renders += 1
@@ -216,6 +249,12 @@ func _pre_draw() -> void:
 		for k in (_why_now.keys() if not _why_now.is_empty() else ["(続き)"]):
 			why[k] = why.get(k, 0) + 1
 		_why_now.clear()
+
+
+func _count_busy(need: bool) -> void:
+	_busy_n += int(need) - _hist[_hist_i]
+	_hist[_hist_i] = int(need)
+	_hist_i = (_hist_i + 1) % BUSY_N
 
 
 func _make_stamp(sz: Vector2i) -> Array:

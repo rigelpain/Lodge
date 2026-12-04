@@ -146,7 +146,7 @@ func end() -> void:
 	if st != _last:
 		_last = st
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-		Cache.bump()
+		Cache.mark(out, 2)   # この絵は HUD の層だけで使う
 
 
 func _vs() -> Vector2:
