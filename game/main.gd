@@ -88,6 +88,7 @@ const Craft := preload("res://craft.gd")
 const Shopkeeper := preload("res://shopkeeper.gd")
 const BandaiCurtain := preload("res://bandai_curtain.gd")
 const CraftUi := preload("res://craft_ui.gd")
+const CanvasCache := preload("res://canvas_cache.gd")
 const FoodUi := preload("res://food_ui.gd")
 const MountainMan := preload("res://mountain_man.gd")
 const MountainUi := preload("res://mountain_ui.gd")
@@ -774,6 +775,7 @@ func _ready() -> void:
 	hud.debug_on = args.has("hud-debug") or settings.values.get("hud_debug", false)
 	hud.hints_on = settings.values.get("hints", true)
 	add_child(hud)
+	call_deferred("_make_canvas_caches")   # ものづくりの層ができたあとで
 
 	if player:
 		duel_hud = DuelHud.new()
@@ -2753,8 +2755,31 @@ func _ghost_from_settings(on: bool) -> void:
 var _cpu_ready := false
 
 
+## 画面の絵の層（HUD・ものづくり）を、変わったコマだけ描いて板を貼る（canvas_cache.gd）。弱いパソコン向けの画質（ガビガビ・とても軽い）だけ。
+## 板のあいだに直に描くのと同じ色だが、ふつう以上の画質は前のまま直に描く。--canvas-cache で画質によらず使い、--no-canvas-cache で使わない
+var _canvas_caches: Array = []
+
+func _make_canvas_caches() -> void:
+	if hud and is_instance_valid(hud):
+		_canvas_caches.append(CanvasCache.make(hud))
+	if craft_ui and is_instance_valid(craft_ui):
+		var cu := craft_ui
+		_canvas_caches.append(CanvasCache.make(craft_ui, func(): return cu.shop_open or cu.machine_open or cu.gear_open))   # 名前を打つ欄がある
+	_fit_canvas_cache()
+
+
+func _fit_canvas_cache() -> void:
+	var q := int(settings.values.get("quality", Settings.QUALITY_NORMAL)) if settings else 3
+	var on := (q <= 1 or args.has("canvas-cache")) and not args.has("no-canvas-cache")
+	for c in _canvas_caches:
+		if is_instance_valid(c):
+			c.want(on)
+
+
 func _apply_setting(key: String, v) -> void:
 	match key:
+		"quality":
+			_fit_canvas_cache()
 		"cpus":
 			if _cpu_ready:   # 起動のときは、出した数のまま（--roam-bots などの確かめの道具の数を、保存した値で変えない）
 				set_cpu_count(int(v))

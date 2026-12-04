@@ -1452,12 +1452,14 @@ class Turntable extends SubViewport:
 	var _cam: Camera3D
 	var _figs := {}                    # key → 人型
 	var _frame := -1
+	var _drawn: Array = []             # 前に描いたときの [大きさ, ソリ, 布, 形, 向き, 乗せる人, 人型の数]
 
 	func _init() -> void:
 		size = preload("res://sled_tags.gd").TURN_SIZE
 		own_world_3d = true
 		transparent_bg = true
-		render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		# 向き・乗せる人・ソリが変わったコマだけ描く（_process。2026-12-05。前は毎コマ 3D で描いていたが、向きは 12 コマの 2 コマごとにしか変わらない）
+		render_target_update_mode = SubViewport.UPDATE_ONCE
 
 	func _ready() -> void:
 		_model = Node3D.new()
@@ -1510,14 +1512,17 @@ class Turntable extends SubViewport:
 		if _model == null:
 			return
 		_place_people()
-		if kind == "":
-			return
-		var Tags := preload("res://sled_tags.gd")
-		var fi := preload("res://doll.gd").frame_index() / (Tags.WIDE_STEP if wide else Tags.TURN_STEP)
-		if fi == _frame:
-			return
-		_frame = fi
-		_model.rotation.y = deg_to_rad(Tags.turn_deg(wide))
+		if kind != "":
+			var Tags := preload("res://sled_tags.gd")
+			var fi := preload("res://doll.gd").frame_index() / (Tags.WIDE_STEP if wide else Tags.TURN_STEP)
+			if fi != _frame:
+				_frame = fi
+				_model.rotation.y = deg_to_rad(Tags.turn_deg(wide))
+		var st := [size, kind, fabric, _look, _model.rotation.y, people.hash(), _figs.size()]
+		if st != _drawn:
+			_drawn = st
+			render_target_update_mode = SubViewport.UPDATE_ONCE
+			preload("res://canvas_cache.gd").bump()   # この絵を貼っている画面の絵の板（canvas_cache.gd）も描き直す
 
 	## 人型を置く: ソリの上の、その人の所に、その姿で、向く向きへ（ソリといっしょに回る）
 	func _place_people() -> void:
