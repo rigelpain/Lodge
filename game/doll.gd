@@ -1179,9 +1179,37 @@ func _skirt_mesh(mi: MeshInstance3D) -> Array:
 					if bones[v * per + k] == hb:
 						bones[v * per + k] = nb
 		a[Mesh.ARRAY_BONES] = bones
-		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0)
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], _surface_lods(src, si), Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS if per == 8 else 0)
 		out.surface_set_material(si, src.surface_get_material(si))
 	return [out, skin]
+
+
+## 取り込みのときに付いた「遠くで使う粗い形」（辺の長さ → 面の並び）を、作り直す形に渡せるように取り出す。
+## 2026-12-05 測定: 裾の骨を足すために形を作り直すとき、これを渡していなかったので、粗い形が落ちていた。300 m 先の人形 1 体が
+## 2 万〜9 万面のまま描かれ、仲間 5 人で 16 万〜24 万面。頂点は同じ並びのまま作り直すので、面の並びはそのまま使える
+static func _surface_lods(src: Mesh, si: int) -> Dictionary:
+	var lods := {}
+	if not (src is ArrayMesh):
+		return lods
+	var sd := RenderingServer.mesh_get_surface(src.get_rid(), si)
+	var n := int(sd.get("index_count", 0))
+	var all: PackedByteArray = sd.get("index_data", PackedByteArray())
+	if n <= 0 or all.is_empty():
+		return lods
+	var wide := all.size() / n >= 4   # 頂点が多い形は、番号が 4 バイト（ふつうは 2 バイト）
+	for l in sd.get("lods", []):
+		var raw: PackedByteArray = l.get("index_data", PackedByteArray())
+		var edge := float(l.get("edge_length", 0.0))
+		var ids := PackedInt32Array()
+		if wide:
+			ids = raw.to_int32_array()
+		else:
+			ids.resize(raw.size() / 2)
+			for i in ids.size():
+				ids[i] = raw.decode_u16(i * 2)
+		if edge > 0.0 and ids.size() >= 3 and ids.size() < n:
+			lods[edge] = ids
+	return lods
 
 
 # ---------------------------------------------------------------- 服の色（outfit.gd）
