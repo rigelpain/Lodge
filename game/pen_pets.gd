@@ -42,6 +42,7 @@ var _pets: Array = []        # {key, pet, pos, yaw, vel, phase, pose, act, goal,
 var _frame := -1
 var _rng := RandomNumberGenerator.new()
 var _taken := {}             # 使っている過ごす所（"bed:0" → ミニオンの番号）
+var _hide_at := 0.0          # ミニオンの形はどれも、カメラからこの距離 (m) より遠いと描かれない（遠くの物を描かない決まり）。INF なら描かれ続ける形がある
 
 
 ## ミニオン key を、組んだ寸法の所 at（y は高さ）に、姿 pose で置く
@@ -51,6 +52,11 @@ func add(key: String, at: Vector3, yaw: float, pose: String) -> void:
 	add_child(node)
 	if main and main.has_method("lodge_far_cull_under"):
 		main.lodge_far_cull_under(node)   # ほかの中の物と同じく、ロッジから 70 m より遠くでは描かない
+	var far := 0.0
+	for g in node.find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		far = maxf(far, gi.visibility_range_end + gi.visibility_range_end_margin if gi.visibility_range_end > 0.0 else INF)
+	_hide_at = far if _pets.is_empty() else maxf(_hide_at, far)
 	var poses := {}
 	var parts := {}
 	var rest := {}
@@ -206,6 +212,8 @@ func _look_at(m: Dictionary) -> Vector3:
 
 
 func _process(dt: float) -> void:
+	if _unseen():
+		return   # どのミニオンも描かれない所にいるあいだは止めておく（ここだけの動きで、みんなとは合わせていない）。近づくと続きから動く
 	dt = minf(dt, 0.1)
 	for m in _pets:
 		_move(m, dt)
@@ -227,6 +235,26 @@ func _process(dt: float) -> void:
 			_show(m)
 		var big := 1.0
 		Companions.pose_parts(m.pet, m.pose, m.phase, fi + m.i * 7, big, _look_at(m), true)
+
+
+## どのミニオンも、カメラからも遊ぶ人（右上の 360° 小窓はここから写す）からも、描かれる距離より 4 m（形の大きさのぶん）以上遠い
+func _unseen() -> bool:
+	if _hide_at == INF or _pets.is_empty():
+		return false
+	var cam := get_viewport().get_camera_3d()
+	var eyes: Array[Vector3] = []
+	if cam:
+		eyes.append(cam.global_position)
+	if main and main.get("player"):
+		eyes.append((main.player as Node3D).global_position)
+	if eyes.is_empty():
+		return false
+	for m in _pets:
+		var at: Vector3 = (m.pet.node as Node3D).global_position
+		for e in eyes:
+			if e.distance_to(at) <= _hide_at + 4.0:
+				return false
+	return true
 
 
 ## 居場所: 行き先へ歩き、着いたらそこで過ごし、時間が来たら次のことを選ぶ
