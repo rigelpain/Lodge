@@ -152,6 +152,8 @@ func _load_dolls() -> void:
 		inst.position = Vector3(0, -0.1 - HANG, 0)   # 頭のてっぺんがハンガーの肩の下
 		(_hangers[k][0] as Node3D).add_child(inst)
 		_hangers[k][1] = inst
+		if main and main.has_method("lodge_far_cull_under"):
+			main.lodge_far_cull_under(inst)   # ほかの中の物と同じく、ロッジから 70 m より遠くでは描かない
 
 
 ## いま着ている人形のハンガーを空にする

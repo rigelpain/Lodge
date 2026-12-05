@@ -606,7 +606,9 @@ func _walk_hints(dt: float, sled: RigidBody3D, p: CharacterBody3D) -> void:
 	# ほかの人のそば: 手を振る・指さす・声
 	var someone := false
 	var far := true
-	for b in main.get_children():
+	# 身ぶりを覚えた・何度も会ったあとは、この案内は二度と出ないので、main の全部の子を回る走査もしない（2026-12-05）
+	var learned := _meet_n > LEARNED or known("gesture")
+	for b in ([] if learned else main.get_children()):
 		if b == p or not (b is CharacterBody3D) or b.get("doll") == null:
 			continue
 		var d: float = b.global_position.distance_to(pos)

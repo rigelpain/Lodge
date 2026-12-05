@@ -2813,6 +2813,9 @@ static func stock_strip(length: float, layers_: int) -> Node3D:
 
 ## ストックに数を入れる: n 個は玉と通る糸、残りはなみ縫いの目
 static func stock_count(strip: Node3D, n: int) -> void:
+	if int(strip.get_meta(&"n", -1)) == n:
+		return   # 数が同じなら、15 個の玉の出し入れはいまのまま（毎ポーズ・一人称の袖で毎コマ呼ばれる）
+	strip.set_meta(&"n", n)
 	for i in 5:
 		strip.get_node("b%d" % i).visible = i < n
 		strip.get_node("t%d" % i).visible = i < n

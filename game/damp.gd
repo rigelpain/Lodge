@@ -167,6 +167,7 @@ func _on_emote(ev: Dictionary) -> void:
 func _physics_process(dt: float) -> void:
 	if hub == null:
 		return
+	_dryers = get_tree().get_nodes_in_group("dryers")   # 人ごとに引かず、この歩で 1 回
 	for id in hub.people:
 		var who: Node3D = hub.people[id]
 		if who == null or not is_instance_valid(who):
@@ -281,26 +282,42 @@ func _fire_k(pos: Vector3) -> float:
 
 
 ## 乾燥機の中で回っているか（cook_station.gd）
+var _dryers: Array = []
+
+
 func _in_dryer(id: int) -> bool:
-	for st in get_tree().get_nodes_in_group("dryers"):
-		if st.drying(id):
+	for st in _dryers:
+		if is_instance_valid(st) and st.drying(id):
 			return true
 	return false
 
 
 ## 段が変わったか、値が SEND_STEP 動いたら、出来事を配る（通信の量を抑える）。バッジも入れ直す
+## 毎歩、全員ぶん呼ばれる。値（丸めた値）が最後に配ったときと同じなら配る条件は満たさないので、時刻も段も見ない。
+## バッジは段が変わったときだけ入れ直す（同じ中身を入れ直しても badges.gd は何もしないが、その手前の計算が毎歩かかっていた。2026-12-05）
+const _NEVER := [INF, -100.0]
+var _badge_of := {}   # 番号 → [最後にバッジへ入れた段, その badges]
+
+
 func _publish(id: int, force: bool) -> void:
-	var w := roundf(water_of(id))
-	var last: Array = _sent.get(id, [INF, -100.0])
-	var now := Time.get_ticks_msec() / 1000.0
-	var moved := absf(w - last[0]) >= SEND_STEP or stage_of(w) != (stage_of(last[0]) if last[0] != INF else -1)
-	if force or (moved and now - last[1] >= SEND_GAP):
-		_sent[id] = [w, now]
-		if authority and not _from_net(id):   # 通信の相手の値は、その人の画面が送っている（送り返すと、その人の値を古い値で上書きしてしまう）
-			sent.emit({"kind": "damp", "who": id, "w": int(w)})
+	var w_exact := water_of(id)
+	var w := roundf(w_exact)
+	var last: Array = _sent.get(id, _NEVER)
+	if force or w != last[0]:
+		var now := Time.get_ticks_msec() / 1000.0
+		var moved := absf(w - last[0]) >= SEND_STEP or stage_of(w) != (stage_of(last[0]) if last[0] != INF else -1)
+		if force or (moved and now - last[1] >= SEND_GAP):
+			_sent[id] = [w, now]
+			if authority and not _from_net(id):   # 通信の相手の値は、その人の画面が送っている（送り返すと、その人の値を古い値で上書きしてしまう）
+				sent.emit({"kind": "damp", "who": id, "w": int(w)})
 	if badges:
 		# 押す力と速さのバッジ（段の向きと矢印の数）。ふつうなら出さない
-		var st: Array = STAGES[stage_of(water_of(id))]
+		var stg := stage_of(w_exact)
+		var was: Array = _badge_of.get(id, [])
+		if not force and was.size() == 2 and was[0] == stg and was[1] == badges:
+			return
+		_badge_of[id] = [stg, badges]
+		var st: Array = STAGES[stg]
 		for stat in ["push", "speed"]:
 			if st[5] == 0:
 				badges.clear(id, "damp_" + stat)

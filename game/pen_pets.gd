@@ -49,6 +49,8 @@ func add(key: String, at: Vector3, yaw: float, pose: String) -> void:
 	var node: Node3D = Pals.scene(key).instantiate()
 	Pals.paint(node)
 	add_child(node)
+	if main and main.has_method("lodge_far_cull_under"):
+		main.lodge_far_cull_under(node)   # ほかの中の物と同じく、ロッジから 70 m より遠くでは描かない
 	var poses := {}
 	var parts := {}
 	var rest := {}

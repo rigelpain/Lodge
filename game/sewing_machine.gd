@@ -741,8 +741,17 @@ func _make_thread() -> void:
 
 
 ## 糸巻きから針までの糸。区間ごとに _sag だけ下へたわませ、縫っているあいだは針から布へも下ろす
+var _thread_key := []
+
+
 func _draw_thread() -> void:
 	var eye := machine.to_local(_eye.global_position) if _eye else _thread_pts[-1]
+	# 糸の形を決めるのは、針の目・たるみ・布へ下りる糸・はね上がりだけ（_thread_pts と布の高さは動かない）。前に作ったときと
+	# 同じなら作り直さない（待っているあいだも 12 回／秒、新しい形を作って送り直していた。2026-12-05）
+	var key := [eye, _sag, _tail > 0.0, _snap]
+	if key == _thread_key:
+		return
+	_thread_key = key
 	var pts := _thread_pts.duplicate()
 	pts.append(eye)
 	var path := PackedVector3Array()

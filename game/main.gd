@@ -1543,11 +1543,20 @@ const LODGE_INNER_SMALL := 4.0                        # これより小さい物
 
 
 func _lodge_far_cull() -> void:
+	lodge_far_cull_under(get_node_or_null("Lodge"))
+
+
+## 近づいてから置く中の物（柵のミニオン・紙の店の品物・掛けた人形）にも、置いたときに同じ決まりを当てる（はじめの 1 回のあとに
+## 置かれるので、当たっていなかった。一度ロッジに入ると、山の上や滑りながらでも、ロッジが見えるあいだ約 155 個を描いていた。2026-12-05）
+func lodge_far_cull_under(root: Node) -> void:
 	var lodge: Node3D = get_node_or_null("Lodge")
-	if lodge == null:
+	if lodge == null or root == null:
 		return
 	var inv := lodge.global_transform.affine_inverse()
-	for g in lodge.find_children("*", "GeometryInstance3D", true, false):
+	var list := root.find_children("*", "GeometryInstance3D", true, false)
+	if root is GeometryInstance3D:
+		list.append(root)
+	for g in list:
 		var gi := g as GeometryInstance3D
 		if gi.visibility_range_end > 0.0:
 			continue
