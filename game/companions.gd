@@ -275,14 +275,29 @@ func _heel() -> Vector3:
 	return Vector3(p.x, _ground(p), p.z)
 
 
+## 点 p の下の地面の高さ。止まっているペット・持ち主では、同じ点を毎ティック聞くので、12 コマの 1 コマのあいだは答えを使い回す
+## （当たったのが動かない物か、何にも当たらなかったときだけ。動く物（ソリ・人）の上なら毎回調べる）
 func _ground(p: Vector3) -> float:
+	var f := Doll.frame_index()
+	if f != _ground_f:
+		_ground_f = f
+		_ground_keep.clear()
+	elif _ground_keep.has(p):
+		return _ground_keep[p]
 	var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.5, p + Vector3.DOWN * 6.0)
 	var ex: Array[RID] = []
 	if host is CollisionObject3D:
 		ex.append((host as CollisionObject3D).get_rid())
 	q.exclude = ex
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	return hit.position.y if hit else p.y
+	var y: float = hit.position.y if hit else p.y
+	if (not hit or (hit.collider is StaticBody3D and not hit.collider is AnimatableBody3D)) and _ground_keep.size() < 8:
+		_ground_keep[p] = y
+	return y
+
+
+var _ground_keep := {}   # 点 → 地面の高さ（この 12 コマの 1 コマのあいだ）
+var _ground_f := -1
 
 
 func _zone(p: Vector3) -> int:
