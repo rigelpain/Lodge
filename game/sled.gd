@@ -261,7 +261,23 @@ var _steer := 0.0           # 乗っている人の左右の体重移動の合�
 var _n_fwd := 0             # このコマ前傾した人の数
 var _n_back := 0            # このコマ後傾した人の数
 var steer_now := 0.0        # 前のコマの体重移動の合計（確かめ用・表示用）
-var hold_debug := ""
+## 止める力の様子（確かめ用・表示用）。読まれたときだけ文字にする（毎ティック文字にすると、ソリの数だけ重い）
+var hold_debug: String:
+	get:
+		if _hd.is_empty():
+			return ""
+		if _hd[0]:
+			return "n.y=%.2f 力=%.0f/%.0f" % _hd.slice(1)
+		return "なし(速さ%.2f 押%d/%d 乗%d 止%d)" % _hd.slice(1)
+var _hd := []
+
+# 置き場所がティックからティックへまったく同じソリ（ロッジに止めたソリ）は、場所だけで決まる問い合わせ（地面の高さ・雪面の向き・
+# 端までの距離）を使い回す。動けば次のティックで調べ直し、32 ティックに 1 度は動かなくても調べ直す（地面が変わる・天下森への切り替え）
+var _still_xf := Transform3D()
+var _still_n := 0
+var _still := false
+var _gn_keep := []          # [雪面の向き, 雪面までの高さ]（当たったのが動かない物か、何にも当たらなかったとき）
+var _edge_far := false      # この場所は端から EDGE_DRIFT より内
 
 # 足元の影と、滑り木の跡（ステッチ）
 const TRAIL_N := 1600         # 同時に残せる歩みの数（滑り木 2 本 × 800 歩 = 約 240 m、丘を 4 回ほど滑った長さ）。あふれたら、いちばん早く消える目から使い回す
@@ -1251,12 +1267,18 @@ func _emit(a: Vector3, b: Vector3, nn: Vector3, bow: int) -> void:
 
 
 func _ground_normal() -> Vector3:
+	if _still and not _gn_keep.is_empty() and global_transform == _still_xf:
+		_ground_gap = _gn_keep[1]
+		return _gn_keep[0]
 	var from := global_position + Vector3.UP * 0.5
 	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 2.0)
 	q.exclude = [get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	_ground_gap = global_position.y - float(hit.position.y) if hit else INF
-	return hit.normal if hit else Vector3.UP
+	var n: Vector3 = hit.normal if hit else Vector3.UP
+	var fixed: bool = not hit or (hit.collider is StaticBody3D and not hit.collider is AnimatableBody3D)
+	_gn_keep = [n, _ground_gap] if fixed else []
+	return n
 
 
 ## 宙にいる時間を数え、着いたら 1 回はね返す（乗って滑っているあいだ、_ride_forces から毎コマ）。n は下の当たりの向き
@@ -1543,8 +1565,11 @@ func _edge_drift(dt: float) -> void:
 	var w := get_parent()
 	if w == null or not w.has_method("edge_gap"):
 		return
+	if _still and _edge_far:
+		return
 	var p := global_position
 	var gap: float = w.edge_gap(p.x, p.z)
+	_edge_far = gap >= EDGE_DRIFT
 	if gap >= EDGE_DRIFT:
 		return
 	var e := 0.5
@@ -1689,7 +1714,12 @@ func _check_crash(dt: float) -> void:
 
 
 func _physics_process(dt: float) -> void:
-	_catch_fall()
+	var xf := global_transform
+	_still_n = _still_n + 1 if xf == _still_xf else 0
+	_still_xf = xf
+	_still = _still_n > 0 and _still_n % 32 != 0
+	if not _still:
+		_catch_fall()   # 前のティックと同じ場所なら、そこで落ちていないのは確かめ済み
 	_update_trail(dt)
 	_lift_dt += dt
 	_lift_tick += 1
@@ -1792,7 +1822,7 @@ func _physics_process(dt: float) -> void:
 		apply_central_force(hold)
 		if pushers == 0 and hold.length() < cap - 1.0:
 			linear_velocity *= 0.9
-		hold_debug = "n.y=%.2f 力=%.0f/%.0f" % [n.y, hold.length(), cap]
+		_hd = [true, n.y, hold.length(), cap]
 	else:
 		# 動いている: つかんでいる人の止める力と空のソリの雪の摩擦が、動きと逆向きにかかる。
 		# 乗っている人の重さは、止める力を分け合う重さに入れる（ソリと乗っている人をまとめて止める）
@@ -1804,7 +1834,7 @@ func _physics_process(dt: float) -> void:
 			stop += lerpf(GLIDE_DRAG, SLIDE_DRAG, steep) * v_t.length()
 		if v_t.length() > 0.01 and stop > 0.0:
 			apply_central_force(-v_t.normalized() * minf(stop, v_t.length() * mass / dt))
-		hold_debug = "なし(速さ%.2f 押%d/%d 乗%d 止%d)" % [speed, _push_count, pushers, riders.size(), brakers]
+		_hd = [false, speed, _push_count, pushers, riders.size(), brakers]
 	# 頂上などで、乗ったまま前傾すると手で雪をかいて動き出す。
 	# 雪をかく力は坂を登る向きには効かない（平らな所と下りでだけ進む）。乗って W で登ると、降りて押すより速くなるため
 	_peg_pull()
