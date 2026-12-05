@@ -1042,13 +1042,13 @@ func _update_plates() -> void:
 		var tr: Rect2 = _view.tag_rect(u)
 		var piv := Vector2(tr.position.x, tr.get_center().y)
 		var toff := Icons.tuck_off(tr, _view.size)
+		var tst := _tag_stamp()
 		for k in range(1, 3):   # 束の後ろの札（あれば。後ろほど奥へ）
 			if k < cards.size():
 				var bo: Array = _view.back_offset(u, k)
 				plates.plate("tagb%d" % k, _painter.bind("tagback:%d" % k), tr, 12.0 * u, 7.0 * u, "paper", piv,
-					[1.0 + k, -0.09, 0.05, 2.0 * u], _tag_a, bo[1], 1.0, bo[0] + toff, 0.03 * k, 3 - k, _tag_stamp())
+					[1.0 + k, -0.09, 0.05, 2.0 * u], _tag_a, bo[1], 1.0, bo[0] + toff, 0.03 * k, 3 - k, tst)
 		var fp := flip_pose()
-		var tst := _tag_stamp()
 		plates.plate("tag", _painter.bind("tag"), tr, 12.0 * u, 8.0 * u, "paper", piv,
 			[1.0, -0.09, 0.05, 2.0 * u], _tag_a, 0.0, fp[0], Vector2(0, -16.0 * u * fp[1]) + toff, 0.0, 3, tst)
 		_tag_live_tick(tst)
@@ -1102,8 +1102,10 @@ func _view_stamp() -> Array:
 ## 動かない所（名札の柄・窓・標高の札の布と断面・回る図の窓の地）の印。動く所は別の入れ物が 12 コマ／秒で描く（_tag_live_tick）。
 ## 印に入れ忘れた変化があっても、0.5 秒で追いつく
 func _tag_stamp() -> Array:
+	# 最後の時刻は、印に入れ忘れた変化への追いつき（5 秒ごと）。前は 0.5 秒ごとで、止まっていても名札の地と、その上の層まで 1 秒に 2 回
+	# 描き直していた（弱い PC で 1 回 数 ms。画質の段 0・1 では HUD 全体の板も描き直す。2026-12-05）
 	return [_view.size, ui(), snappedf(_tag_a, 0.05), _card, cards.hash(), _tag_sled, _tag_item.hash(), shown_area(), _shown_key,
-			hash(shown_card().get("design", 0)), tag_owner(), hash(_tag_sled.get("tag")) if _tag_sled else 0, Time.get_ticks_msec() / 500]
+			hash(shown_card().get("design", 0)), tag_owner(), hash(_tag_sled.get("tag")) if _tag_sled else 0, Time.get_ticks_msec() / 5000]
 
 
 var _hoop_tex: ImageTexture
