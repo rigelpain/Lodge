@@ -298,6 +298,7 @@ func _ready() -> void:
 			add_child(n)
 	_make_foot_shadow()
 	_measure_body(inst)
+	_seat_start()
 	_next_breath = randi_range(4, 30)
 
 
@@ -872,26 +873,74 @@ static var _seat_cache := {}   # 人形の種類 → [{骨の番号: [下の端,
 
 ## 体（胸・腰・裾・脚）の形を、骨ごとにその骨の座標で、骨に沿って輪切りにした段の升目で覚える。
 ## 前腕の太さは、前腕の点の骨からの離れの真ん中。手の太さは、右手の点の真ん中からの離れの真ん中。
-## 脚の太さは、太もも・すねの点の骨からの離れの真ん中（座ったすねを座面の縁から離す）。人形の種類ごとに一度だけ測る
+## 脚の太さは、太もも・すねの点の骨からの離れの真ん中（座ったすねを座面の縁から離す）。人形の種類ごとに一度だけ測る。
+## 測るのは重い（大きな人形で速い Mac でも 0.2 秒）ので、その種類の人形が初めて出たときに別の糸で始めておく（_seat_start）。
+## 座るまでに終わっていなければ、ここで終わるのを待つ
 func _seat_shape() -> Array:
-	if _seat_cache.has(kind):
-		return _seat_cache[kind]
+	if not _seat_cache.has(kind):
+		_seat_start()
+		_seat_take(kind)
+	return _seat_cache[kind]
+
+
+static var _seat_tasks := {}   # 人形の種類 → [別の糸の仕事の番号, 答えを入れる箱]
+var _seat_mine := -1           # この人形が始めた仕事の番号（消えるときに待つ）
+
+
+## 座る形を測る材料（骨つきの形の面・骨の名前と立った形・結びの形）をここで読み、測るのは別の糸に頼む
+func _seat_start() -> void:
+	if _seat_cache.has(kind) or _seat_tasks.has(kind):
+		return
+	var input := []   # メッシュごとに [骨の番号, 骨の名前, 骨の立った形, 結びの形（どれも結びごと）, 面ごとの配列]
+	for m in _body.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if mi.skin == null:
+			continue
+		var ids := PackedInt32Array()
+		var names := PackedStringArray()
+		var rests := []
+		var poses := []
+		for b in mi.skin.get_bind_count():
+			var bi := mi.skin.get_bind_bone(b)
+			if bi < 0:
+				bi = skel.find_bone(mi.skin.get_bind_name(b))
+			ids.append(bi)
+			names.append(skel.get_bone_name(bi) if bi >= 0 else "")
+			rests.append(skel.get_bone_global_rest(bi) if bi >= 0 else Transform3D())
+			poses.append(mi.skin.get_bind_pose(b))
+		var surfs := []
+		for si in mi.mesh.get_surface_count():
+			surfs.append(mi.mesh.surface_get_arrays(si))
+		input.append([ids, names, rests, poses, surfs])
+	var box := []
+	_seat_mine = WorkerThreadPool.add_task(_seat_measure.bind(input, box), false, "座る形")
+	_seat_tasks[kind] = [_seat_mine, box]
+
+
+## 終わった座る形の測りを受け取る。k の種類のぶんは、終わっていなくても待って受け取る
+static func _seat_take(k: String) -> void:
+	for kk in _seat_tasks.keys():
+		var t: Array = _seat_tasks[kk]
+		if kk == k or WorkerThreadPool.is_task_completed(t[0]):
+			WorkerThreadPool.wait_for_task_completion(t[0])
+			_seat_cache[kk] = t[1][0]
+			_seat_tasks.erase(kk)
+
+
+## 別の糸で測る（ノードには触らない。材料は _seat_start が読んだもの）。答えは box に入れる
+static func _seat_measure(input: Array, box: Array) -> void:
 	var pts := {}
 	var arm := []
 	var hand := PackedVector3Array()
 	var leg := []
 	var bottom := INF        # 腰・胸のいちばん下（立った形の人形の座標）
 	var skirt_bottom := INF  # 裾のいちばん下（同じ）
-	for m in _body.find_children("*", "MeshInstance3D", true, false):
-		var mi := m as MeshInstance3D
-		if mi.skin == null:
-			continue
-		var bone_of := []
-		for b in mi.skin.get_bind_count():
-			var bi := mi.skin.get_bind_bone(b)
-			bone_of.append(bi if bi >= 0 else skel.find_bone(mi.skin.get_bind_name(b)))
-		for si in mi.mesh.get_surface_count():
-			var arr := mi.mesh.surface_get_arrays(si)
+	for mesh_in in input:
+		var bone_of: PackedInt32Array = mesh_in[0]
+		var bone_name: PackedStringArray = mesh_in[1]
+		var bone_rest: Array = mesh_in[2]
+		var bind_pose: Array = mesh_in[3]
+		for arr in mesh_in[4]:
 			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 			var bones = arr[Mesh.ARRAY_BONES]
 			var weights = arr[Mesh.ARRAY_WEIGHTS]
@@ -906,15 +955,15 @@ func _seat_shape() -> Array:
 					if weights[idx[t] * per + j] > weights[idx[t] * per + top]:
 						top = j
 				var bind: int = bones[idx[t] * per + top]
-				var bn := skel.get_bone_name(bone_of[bind])
+				var bn := bone_name[bind]
 				var is_arm := bn.begins_with("forearm")
 				var is_hand := bn == "hand.R"
 				var is_leg := bn.begins_with("thigh") or bn.begins_with("shin")
 				if not is_arm and not is_hand and not (bn in SEAT_BODY):
 					continue
-				var to_bone := mi.skin.get_bind_pose(bind)
+				var to_bone: Transform3D = bind_pose[bind]
 				if not is_arm and not is_hand and not is_leg:
-					var y := (skel.get_bone_global_rest(bone_of[bind]) * (to_bone * vs[idx[t]])).y
+					var y := ((bone_rest[bind] as Transform3D) * (to_bone * vs[idx[t]])).y
 					if bn == "skirt":
 						skirt_bottom = minf(skirt_bottom, y)
 					else:
@@ -970,14 +1019,13 @@ func _seat_shape() -> Array:
 		hr.append(v.distance_to(mid))
 	hr.sort()
 	leg.sort()
-	_seat_cache[kind] = [shape, arm[arm.size() / 2] if not arm.is_empty() else 0.03, hr[hr.size() / 2] if not hr.is_empty() else 0.03,
-		leg[leg.size() / 2] if not leg.is_empty() else 0.04, bottom if bottom < INF else 0.0, skirt_bottom]
-	return _seat_cache[kind]
+	box.append([shape, arm[arm.size() / 2] if not arm.is_empty() else 0.03, hr[hr.size() / 2] if not hr.is_empty() else 0.03,
+		leg[leg.size() / 2] if not leg.is_empty() else 0.04, bottom if bottom < INF else 0.0, skirt_bottom])
 
 
 ## 輪切りの 1 段の升目（形の面が通る升が 1）を、中まで埋めて、升ごとに体までの升の数（縦横斜めに数える）にする。
 ## 中を埋めるのは、横の並びでも縦の並びでも面にはさまれた升（離れた飾りの紐と体の間は埋めない）
-func _seat_slice(occ: PackedByteArray, nx: int, nz: int) -> PackedByteArray:
+static func _seat_slice(occ: PackedByteArray, nx: int, nz: int) -> PackedByteArray:
 	var row_lo := PackedInt32Array()
 	var row_hi := PackedInt32Array()
 	row_lo.resize(nz)
@@ -1234,6 +1282,8 @@ func dress(cols: Array) -> void:
 func _exit_tree() -> void:
 	if _body:
 		Outfit.strip(_body)
+	if _seat_tasks.has(kind) and _seat_tasks[kind][0] == _seat_mine:
+		_seat_take(kind)
 
 
 # ---------------------------------------------------------------- 動き
