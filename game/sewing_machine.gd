@@ -828,7 +828,8 @@ func _make_spool_tails() -> void:
 ## 紙の灯りの影を落とす物を絞る（2026-12-05 測定: 影つきの点の灯りはこれ 1 つで、届く 1.6 m の球に地面とロッジの形の箱が
 ## かかるので、影の絵を描き直すたびに地面とロッジを丸ごと描いていた。外からロッジの方を向いているだけで、物理の歩みのあるコマごとに
 ## 120 万面・260 回ぶん増える。影の役目は「ミシンの台が、下の天板への光をさえぎる」ことなので、ふだんはミシンの形と、あなたの体と手だけ）。
-## カメラが近くて、設定の「影」が入っているときだけ、前と同じにぜんぶの物が影を落とす（そばに立つほかの人の手もとの影）
+## 絞るのは弱い PC（画質の段 0・1）だけ。そこでも、カメラが近くて設定の「影」が入っているときは、前と同じにぜんぶの物が影を落とす
+## （そばに立つほかの人の手もとの影）。ふつう以上の画質はいつも前と同じ
 const LAMP_LAYER := 1 << 16       # ミシンの形に付ける印（見た目の層 17。カメラの映す層はそのまま）
 const LAMP_CASTERS := LAMP_LAYER | (1 << 1) | (1 << 2)   # ミシンと、あなたの体（層 2）・一人称の手（層 3）
 const LAMP_FULL_R := 8.0          # カメラがこれより近ければ、ぜんぶの物が影を落とす (m)
@@ -836,11 +837,22 @@ const LAMP_FULL_R := 8.0          # カメラがこれより近ければ、ぜ�
 func _fit_lamp_shadow() -> void:
 	var cam := get_viewport().get_camera_3d()
 	var full := cam != null and cam.global_position.distance_squared_to(_lamp.global_position) < LAMP_FULL_R * LAMP_FULL_R
-	if full and world and world.get("settings") != null:
-		full = bool(world.settings.values.get("shadows", true))
+	if world and world.get("settings") != null:
+		if int(world.settings.values.get("quality", 3)) >= 2:
+			full = true
+		elif full:
+			full = bool(world.settings.values.get("shadows", true))
 	var mask := 0xFFFFFFFF if full else LAMP_CASTERS
 	if _lamp.shadow_caster_mask != mask:
 		_lamp.shadow_caster_mask = mask
+		if not full:
+			_tag_lamp_casters()
+
+
+## ミシンの形（あとから足した布・糸・ペダルも）に、灯りの影を落とす印を付け直す（ロッジの層の分け直しで消えることがある）
+func _tag_lamp_casters() -> void:
+	for g in machine.find_children("*", "GeometryInstance3D", true, false):
+		(g as GeometryInstance3D).layers |= LAMP_LAYER
 
 
 func _make_lamp() -> void:
@@ -850,11 +862,9 @@ func _make_lamp() -> void:
 	_lamp.omni_range = 1.6
 	_lamp.light_energy = 0.4
 	_lamp.shadow_enabled = true   # 影がないと、台（ベッド）の下の天板まで照らしてしまう
-	_lamp.shadow_caster_mask = LAMP_CASTERS
 	_lamp.position = _mark["lamp"] + Vector3(0, -0.05, 0)
 	machine.add_child(_lamp)
-	for g in machine.find_children("*", "GeometryInstance3D", true, false):
-		(g as GeometryInstance3D).layers |= LAMP_LAYER
+	_tag_lamp_casters()
 	var paper := machine.find_child("*paper*", true, false) as MeshInstance3D
 	if paper:
 		var src := paper.get_surface_override_material(0)

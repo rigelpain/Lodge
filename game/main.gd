@@ -1113,7 +1113,7 @@ func _split_pip_layers() -> void:
 		if top.name == "Lodge" and not m.name.to_lower().contains("lodge_body") and not m.name.to_lower().contains("door"):
 			skip = true   # ロッジの外からは建物だけ映す。中身は箱の中にいるときだけ（下の PIP_INSIDE_LAYER）
 		if skip:
-			m.layers = 1 << 3
+			m.layers = (m.layers & SewingMachine.LAMP_LAYER) | (1 << 3)   # ミシンの灯りの影を落とす印は残す
 			if top == lodge:
 				var box: AABB = lodge_inv * m.global_transform * m.get_aabb()
 				if box.size.length() >= PIP_INSIDE_MIN and _in_pip_lodge_box(box.get_center()):
