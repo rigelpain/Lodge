@@ -401,6 +401,8 @@ func _pose_pet() -> void:
 	if _want_pose != _pose:
 		_pose = _want_pose
 		_show_pose()
+	if _unseen and Doll.view_lod(_doll, _pos + Vector3.UP * 0.3) == 2:
+		return   # 持ち主もペットも画面の外で遠い: 部品の姿勢は作らない（見えたコマから作る）
 	pose_parts(_pet, _pose, _phase, _frame, 1.4 if _riding else 1.0, _pet_target(), _doll.point == Vector3.INF)
 
 
@@ -514,6 +516,8 @@ func pet_radius() -> float:
 
 var _lod_dt := 0.0
 var _lod_frame := -1
+var _far := false      # 持ち主が遠い（12 コマ／秒で動かす）
+var _unseen := false   # 持ち主が画面の外で遠い（人形の体と同じく、頭・肩の生き物の姿勢を作らない）
 
 
 func _physics_process(dt: float) -> void:
@@ -527,10 +531,16 @@ func _physics_process(dt: float) -> void:
 		_refresh()
 	if _doll == null or not is_instance_valid(_doll):
 		return
+	if _far and visible and Doll.frame_index() == _lod_frame:
+		_lod_dt += dt   # 遠い持ち主の 12 コマの間。霊体か・まだ遠いかは、コマの変わり目で確かめる
+		return
 	visible = not Ghost.gone(host)   # 観戦モード（ghost.gd）で持ち主が抜けているあいだは、連れも出さない（その場で待つ）
 	if not visible:
 		return
-	if Doll.view_lod(_doll, _doll.global_position + Vector3.UP) > 0:
+	var lod := Doll.view_lod(_doll, _doll.global_position + Vector3.UP)
+	_far = lod > 0
+	_unseen = lod == 2 and Doll.thin_far
+	if _far:
 		# 遠い持ち主の小物とペットは 12 コマ／秒で（地面を探すのが重いので）
 		_lod_dt += dt
 		var lk := Doll.frame_index()
@@ -558,8 +568,9 @@ func _physics_process(dt: float) -> void:
 		_last_pos = v
 		if _hop > 0:
 			_hop -= 1
-		for slot in _perch:
-			_pose_perch(_perch[slot])
+		if not _unseen:
+			for slot in _perch:
+				_pose_perch(_perch[slot])
 		if not _pet.is_empty():
 			_pose_pet()
 	for slot in _perch:
