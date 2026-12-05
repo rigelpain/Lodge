@@ -311,10 +311,24 @@ func _make_posts() -> void:
 				"cursor": 0.0, "last_delay": -1.0, "sway": rng.randf() * 1000.0})
 
 
+## 波形を 1 つずつ作る所（柱 1 本で 1 秒に 1 万 6 千回）は、ほかの CPU の芯で作る（_fill_posts）。館内 Mac で、立っているだけで
+## 1 コマ 0.5 ms と、スクリプトでいちばん重かった（2026-12-05 測定）。作る計算は同じなので、音は変わらない。
+## 作り終わる前に次のコマが来たら、そのコマは送らずに待つ（柱の音の溜めは 0.25 秒あるので途切れない）
+var _feed_task := -1
+
+
 func _feed_posts(listener: Vector3, dt: float) -> void:
 	if _pcm.is_empty():
 		return
+	var busy := false
+	if _feed_task >= 0:
+		if WorkerThreadPool.is_task_completed(_feed_task):
+			WorkerThreadPool.wait_for_task_completion(_feed_task)
+			_feed_task = -1
+		else:
+			busy = true
 	var n_pcm := _pcm.size()
+	var jobs := []
 	for post in _posts:
 		var pb: AudioStreamGeneratorPlayback = post.pb
 		if pb == null:
@@ -332,12 +346,30 @@ func _feed_posts(listener: Vector3, dt: float) -> void:
 			post.cursor = cursor + dt   # 何も送らないあいだは空きが減らないので、進みは本当の時間で
 			post.last_delay = d1
 			continue
-		var buf := PackedVector2Array()
-		buf.resize(n)
+		if busy:
+			continue   # 前のコマの分をまだ作っている（空きが減らないのと同じ。次のコマにまとめて送る）
 		# 読む位置はコマの中で一直線に進むので、足し算で求める（1 秒に 1 万回以上回るので、毎回 fposmod しない）
 		var idx: float = fposmod((cursor - d0) * SPEAKER_RATE, float(n_pcm))
 		var adv: float = 1.0 - (d1 - d0) * SPEAKER_RATE / n
-		var pcm: PackedFloat32Array = _pcm
+		jobs.append([pb, n, idx, adv])
+		post.cursor = cursor + float(n) / SPEAKER_RATE
+		post.last_delay = d1
+		# 風で近づいたり遠のいたり。柱ごとに位相が違う
+		post.player.volume_db = 2.0 + 3.5 * _noise.get_noise_1d(_clock * 6.0 + post.sway)
+	if not jobs.is_empty():
+		_feed_task = WorkerThreadPool.add_task(_fill_posts.bind(jobs, _pcm), false, "柱の音")
+
+
+## 柱ごとに、曲の波形を読む位置 idx から adv ずつ進めて n 個作り、送る（ほかの芯で動く。ノードには触らない）
+static func _fill_posts(jobs: Array, pcm: PackedFloat32Array) -> void:
+	var n_pcm := pcm.size()
+	for j in jobs:
+		var pb: AudioStreamGeneratorPlayback = j[0]
+		var n: int = j[1]
+		var idx: float = j[2]
+		var adv: float = j[3]
+		var buf := PackedVector2Array()
+		buf.resize(n)
 		for k in n:
 			var i0 := int(idx)
 			var i1 := i0 + 1 if i0 + 1 < n_pcm else 0
@@ -350,10 +382,12 @@ func _feed_posts(listener: Vector3, dt: float) -> void:
 			elif idx < 0.0:
 				idx += n_pcm
 		pb.push_buffer(buf)
-		post.cursor = cursor + float(n) / SPEAKER_RATE
-		post.last_delay = d1
-		# 風で近づいたり遠のいたり。柱ごとに位相が違う
-		post.player.volume_db = 2.0 + 3.5 * _noise.get_noise_1d(_clock * 6.0 + post.sway)
+
+
+func _exit_tree() -> void:
+	if _feed_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_feed_task)
+		_feed_task = -1
 
 
 # ---- ソリ -----------------------------------------------------------------------
