@@ -224,7 +224,7 @@ class Btn:
 	var knot: Vector3           # ほどけた糸の端の根元（台の座標）
 	var tail_dir: Array = []    # 端の休む向き
 	var thread: MeshInstance3D
-	var mesh: ImmediateMesh
+	var mesh: ArrayMesh
 	var lid: MeshInstance3D     # かぶさる雪
 	var start := 0              # 降り始めるコマ
 	var land := 0               # 雪に着くコマ
@@ -956,7 +956,7 @@ func _make_button(ev: Dictionary) -> Btn:
 	for k in 2:
 		var ta := ka + (0.5 if k == 0 else -0.6)
 		b.tail_dir.append(Vector3(cos(ta), 0, sin(ta)))
-	b.mesh = ImmediateMesh.new()
+	b.mesh = ArrayMesh.new()
 	b.thread = MeshInstance3D.new()
 	b.thread.mesh = b.mesh
 	b.thread.material_override = _thread_mat(Color(ev.color))
@@ -1378,10 +1378,33 @@ func _draw_thread(b: Btn, f: int, t: float, bury := 0.0) -> void:
 				paths.append(_tail(b, k, wd, g * 0.6, f, 0.0, 1.0))
 	if paths.is_empty():
 		return
-	m.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 管ごとの輪の点を 1 つの配列に並べ、四角の並び（添字）は道すじの点の数の組ごとに 1 度だけ作って使い回す。
+	# 前は 1 頂点ごとに法線・UV・点の 3 回エンジンを呼び（休んでいるボタン 1 個で約 2,200 回）、弱い PC のスクリプトでいちばん重かった
+	# （_tube 0.47 ms/コマ。2026-12-05）。三角の形・法線・UV は前と同じ値
+	var ring := THREAD_SIDES + 1
+	var total := 0
+	var key := PackedInt32Array()
 	for p in paths:
-		_tube(m, p, rad)
-	m.surface_end()
+		if (p as PackedVector3Array).size() >= 2:
+			total += (p as PackedVector3Array).size()
+			key.append((p as PackedVector3Array).size())
+	if total == 0:
+		return
+	_tb_pos.resize(total * ring)
+	_tb_nor.resize(total * ring)
+	_tb_uv.resize(total * ring)
+	var base := 0
+	for p in paths:
+		if (p as PackedVector3Array).size() >= 2:
+			_tube(p, rad, base)
+			base += (p as PackedVector3Array).size() * ring
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = _tb_pos
+	arr[Mesh.ARRAY_NORMAL] = _tb_nor
+	arr[Mesh.ARRAY_TEX_UV] = _tb_uv
+	arr[Mesh.ARRAY_INDEX] = _tube_index(key)
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 
 
 ## 縫い目の道すじ（台の座標）: 端の根元 → 雪に潜る 0 → 穴 0 → × を渡って穴 2 → 潜る 2 → 雪の下 → 潜る 1 → 穴 1 → 穴 3 → 潜る 3
@@ -1444,19 +1467,42 @@ static func _tube_ring(want_cos: bool) -> PackedFloat32Array:
 	return a
 
 
-## 太さ rad の管を描く（点ごとの輪を、前の点の向きから最小の回転で運ぶ）。U は周り、V は長さ（撚りの模様の PITCH で 1）
-static func _tube(m: ImmediateMesh, pts: PackedVector3Array, rad: float) -> void:
+static var _tb_pos := PackedVector3Array()   # _draw_thread の作業用（管の輪の点・法線・UV。形へ写したあとは使い回す）
+static var _tb_nor := PackedVector3Array()
+static var _tb_uv := PackedVector2Array()
+static var _tb_idx := {}                     # 道すじの点の数の組 → 四角の並び（添字）
+
+
+## 管ごとの四角の並び: 輪 i と輪 i+1 のあいだの面を、前と同じ巻き方の 2 つの三角で
+static func _tube_index(counts: PackedInt32Array) -> PackedInt32Array:
+	var got = _tb_idx.get(counts)
+	if got != null:
+		return got
+	var sides := THREAD_SIDES
+	var w := sides + 1
+	var idx := PackedInt32Array()
+	var base := 0
+	for n in counts:
+		for i in n - 1:
+			var a0 := base + i * w
+			var a1 := a0 + w
+			for k in sides:
+				idx.append_array([a0 + k, a1 + k, a0 + k + 1, a0 + k + 1, a1 + k, a1 + k + 1])
+		base += n * w
+	if _tb_idx.size() > 64:
+		_tb_idx.clear()
+	_tb_idx[counts] = idx
+	return idx
+
+
+## 太さ rad の管の輪の点を、作業用の配列の base から書く（点ごとの輪を、前の点の向きから最小の回転で運ぶ）。
+## U は周り、V は長さ（撚りの模様の PITCH で 1）
+static func _tube(pts: PackedVector3Array, rad: float, base0: int) -> void:
 	var n := pts.size()
 	if n < 2:
 		return
 	var sides := THREAD_SIDES
 	var w := sides + 1
-	var pos := PackedVector3Array()
-	var nor := PackedVector3Array()
-	var vs := PackedFloat32Array()
-	pos.resize(n * w)
-	nor.resize(n * w)
-	vs.resize(n)
 	var t0 := (pts[1] - pts[0]).normalized()
 	var nv := t0.cross(Vector3.UP if absf(t0.y) < 0.9 else Vector3.RIGHT).normalized()
 	var s := 0.0
@@ -1469,42 +1515,17 @@ static func _tube(m: ImmediateMesh, pts: PackedVector3Array, rad: float) -> void
 		nv = nv.normalized() if nv.length() > 1e-4 else t.cross(Vector3.UP).normalized()
 		var bv := t.cross(nv)
 		var r := rad * (0.55 if i == 0 or i == n - 1 else 1.0)
-		var base := i * w
+		var base := base0 + i * w
 		var p: Vector3 = pts[i]
-		for k in w:
-			var dv: Vector3 = nv * _TUBE_COS[k] + bv * _TUBE_SIN[k]
-			pos[base + k] = p + dv * r
-			nor[base + k] = dv
 		if i > 0:
 			s += p.distance_to(pts[i - 1])
-		vs[i] = s / Rope.PITCH
+		var v := s / Rope.PITCH
+		for k in w:
+			var dv: Vector3 = nv * _TUBE_COS[k] + bv * _TUBE_SIN[k]
+			_tb_pos[base + k] = p + dv * r
+			_tb_nor[base + k] = dv
+			_tb_uv[base + k] = Vector2(float(k) / sides, v)
 		t0 = t
-	for i in n - 1:
-		var v0: float = vs[i]
-		var v1: float = vs[i + 1]
-		var a0 := i * w
-		var a1 := a0 + w
-		for k in sides:
-			var u0 := float(k) / sides
-			var u1 := float(k + 1) / sides
-			m.surface_set_normal(nor[a0 + k])
-			m.surface_set_uv(Vector2(u0, v0))
-			m.surface_add_vertex(pos[a0 + k])
-			m.surface_set_normal(nor[a1 + k])
-			m.surface_set_uv(Vector2(u0, v1))
-			m.surface_add_vertex(pos[a1 + k])
-			m.surface_set_normal(nor[a0 + k + 1])
-			m.surface_set_uv(Vector2(u1, v0))
-			m.surface_add_vertex(pos[a0 + k + 1])
-			m.surface_set_normal(nor[a0 + k + 1])
-			m.surface_set_uv(Vector2(u1, v0))
-			m.surface_add_vertex(pos[a0 + k + 1])
-			m.surface_set_normal(nor[a1 + k])
-			m.surface_set_uv(Vector2(u0, v1))
-			m.surface_add_vertex(pos[a1 + k])
-			m.surface_set_normal(nor[a1 + k + 1])
-			m.surface_set_uv(Vector2(u1, v1))
-			m.surface_add_vertex(pos[a1 + k + 1])
 
 
 # ---------------------------------------------------------------- 粒と音
