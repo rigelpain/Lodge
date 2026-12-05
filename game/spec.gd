@@ -8,6 +8,9 @@ extends Node
 ##    （Windows: Vulkan → Direct3D 12 → OpenGL、ほか: ふだんの描き方 → OpenGL）。描き方は user://render.cfg に書き、
 ##    project.godot の application/config/project_settings_override で起動のときに読む。始まりは朝 10 時なので、夜の暗さと取り違えない
 ## 2. 速さ: 画面が手前にある間の fps を測り、GOOD_FPS に届かなければ 1 段軽くして測り直す。届くか、いちばん軽い段で終わり
+##    いちばん軽い段でも届かず、一人で遊んでいるなら、山をめぐる仲間（CPU）を CPU_STEP 人ずつ減らして測り直す（CPU_FLOOR 人まで）
+##    （2026-12-04、借りた Windows（i5-7200U・HD 620）でガビガビ・一人: 仲間 5 人で 35 fps、0 人で 52 fps。
+##    代表「一人で遊ぶときも軽くして」。ホストにつないだときは仲間をホストが動かすので、減らさない）
 ##    （2026-11-02 代表「FPS が 30 以下。低いと画面酔いすんだよね」。上限は 60 なので、揺れても 30 を割らないよう少し上で見る）
 ## 一度終えたら、GPU か描き方が替わるまでしない。測ったあとに自分で選んだ段は変えない。GPU が CPU（ソフトの描画）なら、はじめからガビガビ
 ## 確かめ用: --spec で引数があっても診断する、--spec-black で真っ暗とみなす、--spec-black-calm=数 で main.calm がその数に届くまでだけ真っ暗とみなす、
@@ -15,9 +18,11 @@ extends Node
 
 const PATH := "user://spec.cfg"
 const RENDER := "user://render.cfg"
-const WARM := 3.0           # 測る前に待つ (s)。始めのシェーダーの組み立てで重いので
+const WARM := 8.0           # 測る前に待つ (s)。始めのシェーダーの組み立てで重いので（3 秒だと、弱いパソコンでは組み立ての引っかかりまで測って低く出た）
 const SPAN := 4.0           # 測る長さ (s)
 const GOOD_FPS := 40.0
+const CPU_STEP := 2         # 仲間を一度に減らす数
+const CPU_FLOOR := 1        # 仲間をここまでは残す（山に誰もいないと寂しいので）
 const BLACK_PART := 0.9     # 3D の絵のこの割合より多くが黒なら、真っ暗
 const BLACK_LEVEL := 0.02   # 黒とみなす明るさ（0〜1）
 
@@ -71,7 +76,10 @@ func _process(dt: float) -> void:
 	if _last_us > 0:
 		dt = (now - _last_us) / 1e6
 	_last_us = now
-	if (not get_window().has_focus() and not main.args.has("spec")) or get_tree().paused:
+	# スタート画面（一人・ホスト・つなぐ）の間は測らない。山ぜんたいを見渡すので、遊ぶときより重い
+	# （2026-12-04、HD 620 でスタート画面のまま測って、どの段も 7〜12 fps と出て、仲間まで 1 人に減らしていた）
+	var on_start: bool = main.start != null and is_instance_valid(main.start) and main.start.is_inside_tree()
+	if (not get_window().has_focus() and not main.args.has("spec")) or get_tree().paused or on_start:
 		_t = 0.0   # 裏にいる間は遅くなるので、手前に戻ってから測り直す
 		_frames = 0
 		_span_t = 0.0
@@ -92,10 +100,19 @@ func _process(dt: float) -> void:
 		fps = float(main.args["spec-fps"])
 	var q := int(main.settings.values.get("quality", 3))
 	print("診断: 画質 %d で %.1f fps" % [q, fps])
-	if fps >= GOOD_FPS or q <= 0:
+	if fps >= GOOD_FPS:
 		_finish()
 		return
-	_choose(q - 1)
+	if q <= 0:
+		var cpus := roundi(float(main.settings.values.get("cpus", 5)))
+		if main.args.has("join") or main.tenka() or cpus <= CPU_FLOOR:
+			_finish()
+			return
+		cpus = maxi(cpus - CPU_STEP, CPU_FLOOR)
+		print("診断: 仲間を %d 人へ" % cpus)
+		main.settings.choose("cpus", float(cpus))
+	else:
+		_choose(q - 1)
 	_t = WARM * 0.5   # 当て直した段で、少し待ってから測り直す
 	_frames = 0
 	_span_t = 0.0
@@ -110,7 +127,7 @@ func _finish() -> void:
 	var cf := _cfg()
 	cf.set_value("spec", "done", _key)
 	cf.save(PATH)
-	print("診断: おわり（画質 %d）" % int(main.settings.values.get("quality", 3)))
+	print("診断: おわり（画質 %d・仲間 %d 人）" % [int(main.settings.values.get("quality", 3)), roundi(float(main.settings.values.get("cpus", 5)))])
 	queue_free()
 
 
