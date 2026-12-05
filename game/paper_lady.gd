@@ -188,6 +188,8 @@ func _load_goods() -> void:
 			var c := box.get_center()
 			item.position = Vector3(-c.x, -box.position.y, -c.z)
 			holder.position = spot
+			if main and main.has_method("lodge_far_cull_under"):
+				main.lodge_far_cull_under(item)   # ほかの中の物と同じく、ロッジから 70 m より遠くでは描かない
 
 
 func _bounds(n: Node3D) -> AABB:

@@ -107,13 +107,76 @@ func _ready() -> void:
 	var duel := world.get_node_or_null("Duel")
 	if duel:
 		duel.happened.connect(_on_duel)
+	# 起動の引数で決める（スタート画面のホスト・つなぐ・ワールドの切り替え・天下森が足す引数では止めない）。確かめの道具（-s）でも読まない
+	if OS.get_cmdline_user_args().is_empty() and Engine.get_main_loop().get_script() == null:
+		_prefetch_start()
 
 
 # ---- 読み込み ---------------------------------------------------------------
 
-func _wav(name: String) -> AudioStreamWAV:
-	if _streams.has(name):
-		return _streams[name]
+## 音のファイルを、ほかの CPU の芯で先に読んでおく（ふつうに起動したときだけ。確かめの道具は引数つきなので、いまのとおり使うときに読む）。
+## 低い優先度の仕事は同時に「芯の数 × 0.3」までしか動かない（4 スレッドの弱い PC では 1 つ）ので、数個ずつの小さな仕事に分け、
+## 1 つ終わってから次を投げる（そのあいだにほかの仕事が順番を取れる）。
+## 初めて鳴らす音は、その場でファイルを読んで、館内 Mac で 1 コマ 6〜9 ms（弱い PC で 20〜30 ms）止まっていた（雪のボタンを切る・
+## 飛ばされた声・雪合戦・調理など。2026-12-05）。読んだ音は主の流れで受け取る（_adopt）。先に使った音はそのまま（同じ読み方）
+var _pf_task := -1
+var _pf_stop := false
+var _pf_left := []          # まだ読んでいない音の名前
+const PF_CHUNK := 6         # 1 つの仕事で読む数
+
+
+func _prefetch_start() -> void:
+	var names := []
+	for dir in [ProjectSettings.globalize_path("res://").path_join("../sound/wav"), "res://sound/wav"]:
+		if not DirAccess.dir_exists_absolute(dir):
+			continue
+		for f in DirAccess.get_files_at(dir):
+			if f.ends_with(".wav") and not f.get_basename() in names:
+				names.append(f.get_basename())
+	if names.is_empty():
+		return
+	# よく鳴る順に（ボタン・声・雪・足音・調理）、そのあとほか
+	var first := ["button_", "voice_", "till_snow", "snow_splat", "felt_pat", "swish", "step_snow", "cook_", "eat_"]
+	names.sort_custom(func(a: String, b: String) -> bool:
+		var ra := first.size()
+		var rb := first.size()
+		for i in first.size():
+			if ra == first.size() and a.begins_with(first[i]):
+				ra = i
+			if rb == first.size() and b.begins_with(first[i]):
+				rb = i
+		return ra < rb if ra != rb else a < b)
+	_pf_left = names
+	_prefetch_next()
+
+
+## 前の仕事を受け取り、次の数個を投げる（主の流れ）
+func _prefetch_next() -> void:
+	if _pf_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_pf_task)
+		_pf_task = -1
+	if _pf_stop or _pf_left.is_empty():
+		return
+	var names := _pf_left.slice(0, PF_CHUNK)
+	_pf_left = _pf_left.slice(PF_CHUNK)
+	_pf_task = WorkerThreadPool.add_task(_prefetch.bind(names), false, "音の先読み")
+
+
+## ほかの芯: _wav と同じ所から同じ読み方で読み、主の流れへ渡す（_streams には触らない）
+func _prefetch(names: Array) -> void:
+	for name in names:
+		if _pf_stop:
+			return
+		call_deferred("_adopt", name, _read_wav(name))
+	call_deferred("_prefetch_next")
+
+
+func _adopt(name: String, s: AudioStreamWAV) -> void:
+	if s != null and not _streams.has(name):
+		_streams[name] = _fit_loop(name, s)
+
+
+static func _read_wav(name: String) -> AudioStreamWAV:
 	var path := ProjectSettings.globalize_path("res://").path_join("../sound/wav/%s.wav" % name)
 	if not FileAccess.file_exists(path):
 		path = ProjectSettings.globalize_path("res://sound/wav/%s.wav" % name)
@@ -122,12 +185,24 @@ func _wav(name: String) -> AudioStreamWAV:
 	var packed := "res://sound/wav/%s.wav" % name
 	if s == null and FileAccess.file_exists(packed):
 		s = AudioStreamWAV.load_from_buffer(FileAccess.get_file_as_bytes(packed))
-	if s == null:
-		push_warning("音が見つからない: " + name)
-	elif name.ends_with("_loop"):
+	return s
+
+
+static func _fit_loop(name: String, s: AudioStreamWAV) -> AudioStreamWAV:
+	if name.ends_with("_loop"):
 		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		s.loop_begin = 0
 		s.loop_end = s.data.size() / 2   # 16 bit モノラル
+	return s
+
+func _wav(name: String) -> AudioStreamWAV:
+	if _streams.has(name):
+		return _streams[name]
+	var s := _read_wav(name)
+	if s == null:
+		push_warning("音が見つからない: " + name)
+	else:
+		_fit_loop(name, s)
 	_streams[name] = s
 	return s
 
@@ -311,10 +386,24 @@ func _make_posts() -> void:
 				"cursor": 0.0, "last_delay": -1.0, "sway": rng.randf() * 1000.0})
 
 
+## 波形を 1 つずつ作る所（柱 1 本で 1 秒に 1 万 6 千回）は、ほかの CPU の芯で作る（_fill_posts）。館内 Mac で、立っているだけで
+## 1 コマ 0.5 ms と、スクリプトでいちばん重かった（2026-12-05 測定）。作る計算は同じなので、音は変わらない。
+## 作り終わる前に次のコマが来たら、そのコマは送らずに待つ（柱の音の溜めは 0.25 秒あるので途切れない）
+var _feed_task := -1
+
+
 func _feed_posts(listener: Vector3, dt: float) -> void:
 	if _pcm.is_empty():
 		return
+	var busy := false
+	if _feed_task >= 0:
+		if WorkerThreadPool.is_task_completed(_feed_task):
+			WorkerThreadPool.wait_for_task_completion(_feed_task)
+			_feed_task = -1
+		else:
+			busy = true
 	var n_pcm := _pcm.size()
+	var jobs := []
 	for post in _posts:
 		var pb: AudioStreamGeneratorPlayback = post.pb
 		if pb == null:
@@ -332,12 +421,30 @@ func _feed_posts(listener: Vector3, dt: float) -> void:
 			post.cursor = cursor + dt   # 何も送らないあいだは空きが減らないので、進みは本当の時間で
 			post.last_delay = d1
 			continue
-		var buf := PackedVector2Array()
-		buf.resize(n)
+		if busy:
+			continue   # 前のコマの分をまだ作っている（空きが減らないのと同じ。次のコマにまとめて送る）
 		# 読む位置はコマの中で一直線に進むので、足し算で求める（1 秒に 1 万回以上回るので、毎回 fposmod しない）
 		var idx: float = fposmod((cursor - d0) * SPEAKER_RATE, float(n_pcm))
 		var adv: float = 1.0 - (d1 - d0) * SPEAKER_RATE / n
-		var pcm: PackedFloat32Array = _pcm
+		jobs.append([pb, n, idx, adv])
+		post.cursor = cursor + float(n) / SPEAKER_RATE
+		post.last_delay = d1
+		# 風で近づいたり遠のいたり。柱ごとに位相が違う
+		post.player.volume_db = 2.0 + 3.5 * _noise.get_noise_1d(_clock * 6.0 + post.sway)
+	if not jobs.is_empty():
+		_feed_task = WorkerThreadPool.add_task(_fill_posts.bind(jobs, _pcm), true, "柱の音")   # 高い優先度: 低い優先度の枠が先読みなどでふさがっていても待たない
+
+
+## 柱ごとに、曲の波形を読む位置 idx から adv ずつ進めて n 個作り、送る（ほかの芯で動く。ノードには触らない）
+static func _fill_posts(jobs: Array, pcm: PackedFloat32Array) -> void:
+	var n_pcm := pcm.size()
+	for j in jobs:
+		var pb: AudioStreamGeneratorPlayback = j[0]
+		var n: int = j[1]
+		var idx: float = j[2]
+		var adv: float = j[3]
+		var buf := PackedVector2Array()
+		buf.resize(n)
 		for k in n:
 			var i0 := int(idx)
 			var i1 := i0 + 1 if i0 + 1 < n_pcm else 0
@@ -350,10 +457,16 @@ func _feed_posts(listener: Vector3, dt: float) -> void:
 			elif idx < 0.0:
 				idx += n_pcm
 		pb.push_buffer(buf)
-		post.cursor = cursor + float(n) / SPEAKER_RATE
-		post.last_delay = d1
-		# 風で近づいたり遠のいたり。柱ごとに位相が違う
-		post.player.volume_db = 2.0 + 3.5 * _noise.get_noise_1d(_clock * 6.0 + post.sway)
+
+
+func _exit_tree() -> void:
+	_pf_stop = true
+	if _pf_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_pf_task)
+		_pf_task = -1
+	if _feed_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_feed_task)
+		_feed_task = -1
 
 
 # ---- ソリ -----------------------------------------------------------------------

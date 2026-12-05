@@ -16,6 +16,7 @@ const FLAMES := [[0.0, 1.55, 0.3, 0.05], [-0.5, 1.1, 0.0, 0.1], [0.52, 1.15, 0.0
 
 var _embers: Array[MeshInstance3D] = []
 var _k := -1
+var _flames: Array[Node3D] = []   # 炎（自分では動かず、ここで毎コマ動かす）
 
 
 func _ready() -> void:
@@ -44,12 +45,14 @@ func _ready() -> void:
 		f.light_range = 3.5
 		f.seed = 31 + i * 5
 		f.position = Vector3(float(FLAMES[i][0]), HEARTH_H + 0.18, DEPTH + float(FLAMES[i][3]))
+		f.driven = true
 		add_child(f)
+		_flames.append(f)
 
 
 ## 熾火: 12 コマごとに、いくつかが明るく、いくつかが暗く（焚き火と同じ）
 func _process(_dt: float) -> void:
-	var k := Doll.frame_index()
+	var k := Flame.tick(_flames, _k)
 	if k == _k:
 		return
 	_k = k

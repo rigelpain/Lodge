@@ -461,6 +461,8 @@ func _feed_cycle(u: float) -> Vector3:
 
 
 func _count_helpers() -> void:
+	if phase != Phase.CHARGE:
+		return   # 数えた値を読むのは、ためているあいだだけ（_run_needle の charge・足踏みの音）。ほかのときは、最後の値のまま
 	_helpers = Vector2i.ZERO
 	if world == null:
 		return
@@ -720,6 +722,7 @@ func _apply() -> void:
 		_product.transform = Transform3D(Basis(Vector3.RIGHT, _prod_pitch).scaled(_prod_scl), _prod_pos)
 	_body.scale = Vector3(1.0 + _squash * 0.5, 1.0 - _squash, 1.0 + _squash * 0.5)
 	_lamp.light_energy = 0.4 * _lamp_k
+	_fit_lamp_shadow()
 	if _lamp_mat:
 		_lamp_mat.emission_energy_multiplier = 1.6 * _lamp_k
 	_draw_thread()
@@ -738,8 +741,17 @@ func _make_thread() -> void:
 
 
 ## 糸巻きから針までの糸。区間ごとに _sag だけ下へたわませ、縫っているあいだは針から布へも下ろす
+var _thread_key := []
+
+
 func _draw_thread() -> void:
 	var eye := machine.to_local(_eye.global_position) if _eye else _thread_pts[-1]
+	# 糸の形を決めるのは、針の目・たるみ・布へ下りる糸・はね上がりだけ（_thread_pts と布の高さは動かない）。前に作ったときと
+	# 同じなら作り直さない（待っているあいだも 12 回／秒、新しい形を作って送り直していた。2026-12-05）
+	var key := [eye, _sag, _tail > 0.0, _snap]
+	if key == _thread_key:
+		return
+	_thread_key = key
 	var pts := _thread_pts.duplicate()
 	pts.append(eye)
 	var path := PackedVector3Array()
@@ -813,6 +825,36 @@ func _make_spool_tails() -> void:
 		_mv[s[0]].add_child(mi)
 
 
+## 紙の灯りの影を落とす物を絞る（2026-12-05 測定: 影つきの点の灯りはこれ 1 つで、届く 1.6 m の球に地面とロッジの形の箱が
+## かかるので、影の絵を描き直すたびに地面とロッジを丸ごと描いていた。外からロッジの方を向いているだけで、物理の歩みのあるコマごとに
+## 120 万面・260 回ぶん増える。影の役目は「ミシンの台が、下の天板への光をさえぎる」ことなので、ふだんはミシンの形と、あなたの体と手だけ）。
+## 絞るのは弱い PC（画質の段 0・1）だけ。そこでも、カメラが近くて設定の「影」が入っているときは、前と同じにぜんぶの物が影を落とす
+## （そばに立つほかの人の手もとの影）。ふつう以上の画質はいつも前と同じ
+const LAMP_LAYER := 1 << 16       # ミシンの形に付ける印（見た目の層 17。カメラの映す層はそのまま）
+const LAMP_CASTERS := LAMP_LAYER | (1 << 1) | (1 << 2)   # ミシンと、あなたの体（層 2）・一人称の手（層 3）
+const LAMP_FULL_R := 8.0          # カメラがこれより近ければ、ぜんぶの物が影を落とす (m)
+
+func _fit_lamp_shadow() -> void:
+	var cam := get_viewport().get_camera_3d()
+	var full := cam != null and cam.global_position.distance_squared_to(_lamp.global_position) < LAMP_FULL_R * LAMP_FULL_R
+	if world and world.get("settings") != null:
+		if int(world.settings.values.get("quality", 3)) >= 2:
+			full = true
+		elif full:
+			full = bool(world.settings.values.get("shadows", true))
+	var mask := 0xFFFFFFFF if full else LAMP_CASTERS
+	if _lamp.shadow_caster_mask != mask:
+		_lamp.shadow_caster_mask = mask
+		if not full:
+			_tag_lamp_casters()
+
+
+## ミシンの形（あとから足した布・糸・ペダルも）に、灯りの影を落とす印を付け直す（ロッジの層の分け直しで消えることがある）
+func _tag_lamp_casters() -> void:
+	for g in machine.find_children("*", "GeometryInstance3D", true, false):
+		(g as GeometryInstance3D).layers |= LAMP_LAYER
+
+
 func _make_lamp() -> void:
 	_lamp = OmniLight3D.new()
 	_lamp.name = "LampLight"
@@ -822,6 +864,7 @@ func _make_lamp() -> void:
 	_lamp.shadow_enabled = true   # 影がないと、台（ベッド）の下の天板まで照らしてしまう
 	_lamp.position = _mark["lamp"] + Vector3(0, -0.05, 0)
 	machine.add_child(_lamp)
+	_tag_lamp_casters()
 	var paper := machine.find_child("*paper*", true, false) as MeshInstance3D
 	if paper:
 		var src := paper.get_surface_override_material(0)

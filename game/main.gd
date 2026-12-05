@@ -88,6 +88,7 @@ const Craft := preload("res://craft.gd")
 const Shopkeeper := preload("res://shopkeeper.gd")
 const BandaiCurtain := preload("res://bandai_curtain.gd")
 const CraftUi := preload("res://craft_ui.gd")
+const CanvasCache := preload("res://canvas_cache.gd")
 const FoodUi := preload("res://food_ui.gd")
 const MountainMan := preload("res://mountain_man.gd")
 const MountainUi := preload("res://mountain_ui.gd")
@@ -774,6 +775,7 @@ func _ready() -> void:
 	hud.debug_on = args.has("hud-debug") or settings.values.get("hud_debug", false)
 	hud.hints_on = settings.values.get("hints", true)
 	add_child(hud)
+	call_deferred("_make_canvas_caches")   # ものづくりの層ができたあとで
 
 	if player:
 		duel_hud = DuelHud.new()
@@ -1051,6 +1053,10 @@ const PIP_FPS := 12.0
 var pip_hidden := false
 var settings: CanvasLayer
 var ground_mesh: MeshInstance3D
+## 遠くで粗い形に替える物（地面・遠景の山なみ）: [形の入れ物, ガビガビのときの lod_bias]（_fit_lod_bias）
+var _lod_fit: Array = []
+const GROUND_LOD_GABI := 0.33   # 丘の地面は 80 m 先から 2 m おき、160 m 先から 4 m おき、310 m 先から 8 m おき（窓の幅 1280 px）
+const MOUND_LOD_GABI := 0.1     # 遠景の山なみは 70 m 先から 32 角、140 m 先から 16 角
 var sun_light: DirectionalLight3D
 var _pip_sun: DirectionalLight3D   # 小窓の面だけを照らす、影を落とさない太陽の写し
 ## 太陽を層で分ける: 本物（影を落とす）は層 8、小窓用の写し（影なし）は層 9。光はカメラの映す層で選ばれる。
@@ -1107,7 +1113,7 @@ func _split_pip_layers() -> void:
 		if top.name == "Lodge" and not m.name.to_lower().contains("lodge_body") and not m.name.to_lower().contains("door"):
 			skip = true   # ロッジの外からは建物だけ映す。中身は箱の中にいるときだけ（下の PIP_INSIDE_LAYER）
 		if skip:
-			m.layers = 1 << 3
+			m.layers = (m.layers & SewingMachine.LAMP_LAYER) | (1 << 3)   # ミシンの灯りの影を落とす印は残す
 			if top == lodge:
 				var box: AABB = lodge_inv * m.global_transform * m.get_aabb()
 				if box.size.length() >= PIP_INSIDE_MIN and _in_pip_lodge_box(box.get_center()):
@@ -1267,6 +1273,7 @@ func _fit_3d_scale() -> void:
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if fsr else Viewport.SCALING_3D_MODE_BILINEAR
 	vp.scaling_3d_scale = k
 	vp.mesh_lod_threshold = 4.0 if gabi else 1.0   # 粒が荒いので、形も粗くてよい
+	_fit_lod_bias()
 	_sync_gabi_layer(gabi, vp.size)
 
 
@@ -1536,11 +1543,20 @@ const LODGE_INNER_SMALL := 4.0                        # これより小さい物
 
 
 func _lodge_far_cull() -> void:
+	lodge_far_cull_under(get_node_or_null("Lodge"))
+
+
+## 近づいてから置く中の物（柵のミニオン・紙の店の品物・掛けた人形）にも、置いたときに同じ決まりを当てる（はじめの 1 回のあとに
+## 置かれるので、当たっていなかった。一度ロッジに入ると、山の上や滑りながらでも、ロッジが見えるあいだ約 155 個を描いていた。2026-12-05）
+func lodge_far_cull_under(root: Node) -> void:
 	var lodge: Node3D = get_node_or_null("Lodge")
-	if lodge == null:
+	if lodge == null or root == null:
 		return
 	var inv := lodge.global_transform.affine_inverse()
-	for g in lodge.find_children("*", "GeometryInstance3D", true, false):
+	var list := root.find_children("*", "GeometryInstance3D", true, false)
+	if root is GeometryInstance3D:
+		list.append(root)
+	for g in list:
 		var gi := g as GeometryInstance3D
 		if gi.visibility_range_end > 0.0:
 			continue
@@ -1643,6 +1659,7 @@ func _make_world() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
 	var far_mat := Look.felt(Color(0.72, 0.79, 0.90), 0.3)
+	var mound := _mound_mesh()
 	var x0 := -SIZE / 2.0
 	var x1 := SIZE / 2.0
 	var z0: float = TILES_Z[0] - SIZE / 2.0
@@ -1663,7 +1680,7 @@ func _make_world() -> void:
 			if out.x > 0.0 and c.y > Grand.GZ0 - 40.0 and c.y < Grand.GZ1 + 40.0 and c.x < Grand.GX1:   # 丘の東の端: 大山の地面が続く
 				continue
 			var m := MeshInstance3D.new()
-			m.mesh = SphereMesh.new()
+			m.mesh = mound
 			m.material_override = far_mat
 			m.position = Vector3(c.x, RIM_H - 3.0, c.y)
 			m.scale = sc
@@ -1671,6 +1688,7 @@ func _make_world() -> void:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			m.name = "FarMound%d" % k
 			add_child(m)
+			_lod_fit.append([m, MOUND_LOD_GABI])
 			k += 1
 	# 山なみの外の雪原: 大山の頂上（高さ 144 m）からは山なみの向こうまで見下ろせるので、地面の外を空のままにしない。当たりはない
 	const FAR := 5000.0
@@ -1690,6 +1708,45 @@ func _make_world() -> void:
 	plain_mi.material_override = Look.snow()
 	plain_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(plain_mi)
+
+
+## 遠景の山なみ 1 つの形: 球（SphereMesh の既定。64 角・32 段）の上半分だけ。
+## 2026-12-05 測定: 球のまんなかを高台の 3 m 下に置くので、下半分は地面と雪原の下に埋まっていて、どこからも見えないのに描いていた
+## （1 つ 4,224 面。谷を見下ろすと 50〜66 個が画面に入って 21 万〜28 万面）。上半分の頂点・法線・UV は球と同じ値で、面は半分。
+## 遠くでは粗い形に替わる（32 角 → 16 角。角の数は辺の長さで決まり、_fit_lod_bias で画質に合わせる）
+static func _mound_mesh() -> ArrayMesh:
+	var a := SphereMesh.new().get_mesh_arrays()
+	const SEG := 64
+	const RINGS := 32
+	var row := SEG + 1
+	var rows := (RINGS + 1) / 2 + 2   # 天辺の段から、赤道のすぐ下の段まで（18 段）
+	var verts: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	if verts.size() != row * (RINGS + 2):   # 球の作りが変わっていたら、球のまま使う
+		var whole := ArrayMesh.new()
+		whole.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		return whole
+	a[Mesh.ARRAY_VERTEX] = verts.slice(0, row * rows)
+	a[Mesh.ARRAY_NORMAL] = (a[Mesh.ARRAY_NORMAL] as PackedVector3Array).slice(0, row * rows)
+	a[Mesh.ARRAY_TANGENT] = (a[Mesh.ARRAY_TANGENT] as PackedFloat32Array).slice(0, row * rows * 4)
+	a[Mesh.ARRAY_TEX_UV] = (a[Mesh.ARRAY_TEX_UV] as PackedVector2Array).slice(0, row * rows)
+	var lods := {}
+	for step: int in [1, 2, 4]:
+		var ids := PackedInt32Array()
+		var last := rows - 1 if step == 1 else (rows - 2)   # 粗い形は赤道のすぐ上の段まで（そこも地面の下）
+		for j in range(step, last + 1, step):
+			var p0 := (j - step) * row
+			var t0 := j * row
+			for i in range(step, SEG + 1, step):
+				if j > step:   # 天辺の段は 1 点なので、三角 1 つ
+					ids.append_array(PackedInt32Array([p0 + i - step, p0 + i, t0 + i - step]))
+				ids.append_array(PackedInt32Array([p0 + i, t0 + i, t0 + i - step]))
+		if step == 1:
+			a[Mesh.ARRAY_INDEX] = ids
+		else:
+			lods[sin(PI * step / SEG)] = ids   # 赤道の 1 辺の長さ（球の直径が 1 のとき）
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], lods)
+	return mesh
 
 
 ## ロッジ（game/lodge/lodge.tscn）。main.tscn に置いてあり、エディタでも見える。
@@ -2210,8 +2267,10 @@ func _make_ground() -> void:
 	var gr := rows + 2
 	var hs := PackedFloat32Array()   # 当たり判定の高さ
 	var vs := PackedFloat32Array()   # 見た目の雪面の高さ（吹きだまりのうねりを足す）
+	var tint := PackedFloat32Array() # 道の踏み固めた色の濃さ
 	hs.resize(g * gr)
 	vs.resize(g * gr)
+	tint.resize(g * gr)
 	for j in gr:
 		for i in g:
 			var x := i - 1 - half
@@ -2219,6 +2278,7 @@ func _make_ground() -> void:
 			var h := height(x, z)
 			hs[j * g + i] = h
 			vs[j * g + i] = h + drift(x, z)
+			tint[j * g + i] = maxf(path_weight(x, z), Mountain.path_weight(x, z))
 	var at := func(i: int, j: int) -> float: return hs[(j + 1) * g + i + 1]   # i: x + half、j: z - z0
 
 	# 当たり判定: 丘の 1 枚（257 点四方）と、大きな山の 1 枚（513 点四方。x の ±128 m の外は縁の高さを延ばす）。
@@ -2243,39 +2303,55 @@ func _make_ground() -> void:
 				mtn_h[j * m + i] = RIM_H - 2.0
 	_add_height_body(mtn_h, m, Vector3(0, 0, TILES_Z[0] + half + SIZE))
 
-	# 見た目: 256 m 四方ずつ。1 m 刻み、頂点を共有してなめらかに。法線は格子から出すので、継ぎ目で影がずれない
+	# 見た目: 64 m 四方ずつ。1 m 刻み、法線は格子から出すので、継ぎ目で影がずれない。
+	# 2026-12-05 測定: 前は 256 m 四方の 1 枚ずつで、端が少し画面に入るだけで 13 万面を丸ごと描いていた（3 枚で 39 万面。谷を見下ろす
+	# 景色の面の 3 割）。分ければ画面の外の分を描かず、近い順に描くので、重ね塗りも減る。頂点の位置・法線・色は前と同じ値。
+	# 雪の素材は三面投影なので、UV と接線は要らない（東の大山の地面と同じ）。
+	# 遠くの 1 枚は粗い形に替わる（_grid_ids）。替わる遠さは画質で決まる（_fit_lod_bias）
 	var snow := Look.snow()
 	snow.vertex_color_use_as_albedo = true   # 道の踏み固めた色
+	const CH := 64   # 1 枚のマス数（64 m）
+	var cn := CH + 1
+	var ids := _grid_ids(CH, 1)
+	var lods_plain := {2.0: _grid_ids(CH, 2), 4.0: _grid_ids(CH, 4), 8.0: _grid_ids(CH, 8)}   # マスの大きさ (m) → 面の並び
+	var lods_path := {2.0: lods_plain[2.0], 8.0: lods_plain[4.0]}   # 道のある 1 枚は、道の色がとぎれないように 4 m おきまで
 	for t in TILES_Z.size():
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for j in n:
-			var jr := t * SIZE + j
-			for i in n:
-				var x := i - half
-				var z := jr + z0
-				var c := (jr + 1) * g + i + 1
-				st.set_normal(Vector3(vs[c - 1] - vs[c + 1], 2.0, vs[c - g] - vs[c + g]).normalized())
-				st.set_color(Color.WHITE.lerp(PATH_TINT, maxf(path_weight(x, z), Mountain.path_weight(x, z))))
-				st.set_uv(Vector2(x, z) * 0.5)
-				st.add_vertex(Vector3(x, vs[c], z))
-		for j in n - 1:
-			for i in n - 1:
-				var a := j * n + i
-				st.add_index(a)
-				st.add_index(a + 1)
-				st.add_index(a + n)
-				st.add_index(a + n)
-				st.add_index(a + 1)
-				st.add_index(a + n + 1)
-		st.generate_tangents()
-		var mesh := MeshInstance3D.new()
-		mesh.name = "Ground%d" % t
-		mesh.mesh = st.commit()
-		mesh.material_override = snow
-		if ground_mesh == null:
-			ground_mesh = mesh
-		add_child(mesh)
+		for cj in SIZE / CH:
+			for ci in SIZE / CH:
+				var verts := PackedVector3Array()
+				var norms := PackedVector3Array()
+				var cols := PackedColorArray()
+				verts.resize(cn * cn)
+				norms.resize(cn * cn)
+				cols.resize(cn * cn)
+				var path := false
+				for j in cn:
+					var jr := t * SIZE + cj * CH + j
+					for i in cn:
+						var ii := ci * CH + i
+						var c := (jr + 1) * g + ii + 1
+						var v := j * cn + i
+						verts[v] = Vector3(ii - half, vs[c], jr + z0)
+						norms[v] = Vector3(vs[c - 1] - vs[c + 1], 2.0, vs[c - g] - vs[c + g]).normalized()
+						cols[v] = Color.WHITE.lerp(PATH_TINT, tint[c])
+						if tint[c] > 0.02:
+							path = true
+				var arrays := []
+				arrays.resize(Mesh.ARRAY_MAX)
+				arrays[Mesh.ARRAY_VERTEX] = verts
+				arrays[Mesh.ARRAY_NORMAL] = norms
+				arrays[Mesh.ARRAY_COLOR] = cols
+				arrays[Mesh.ARRAY_INDEX] = ids
+				var am := ArrayMesh.new()
+				am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods_path if path else lods_plain)
+				var mesh := MeshInstance3D.new()
+				mesh.name = "Ground%d_%d" % [t, cj * (SIZE / CH) + ci]
+				mesh.mesh = am
+				mesh.material_override = snow
+				if ground_mesh == null:
+					ground_mesh = mesh
+				add_child(mesh)
+				_lod_fit.append([mesh, GROUND_LOD_GABI])
 	_make_grand_ground(snow)
 	var mt := Mountain.new()
 	mt.name = "Mountain"
@@ -2327,19 +2403,10 @@ func _make_grand_ground(snow: Material) -> void:
 	_add_height_body(col_h, m, center, float(STEP))
 	# 見た目
 	var cn := CHUNK + 1
-	var ids := PackedInt32Array()
-	ids.resize(CHUNK * CHUNK * 6)
-	var q := 0
-	for j in CHUNK:
-		for i in CHUNK:
-			var a := j * cn + i
-			ids[q] = a
-			ids[q + 1] = a + 1
-			ids[q + 2] = a + cn
-			ids[q + 3] = a + cn
-			ids[q + 4] = a + 1
-			ids[q + 5] = a + cn + 1
-			q += 6
+	var ids := _grid_ids(CHUNK, 1)
+	# 遠くの 1 枚は粗い形に替わる（丘の地面と同じ。マスの大きさ (m) → 面の並び）。道のある 1 枚は 4 m おきまで
+	var lods_plain := {float(STEP * 2): _grid_ids(CHUNK, 2), float(STEP * 4): _grid_ids(CHUNK, 4), float(STEP * 8): _grid_ids(CHUNK, 8)}
+	var lods_path := {float(STEP * 4): lods_plain[float(STEP * 2)]}
 	var k := 0
 	for cj in (nz - 1) / CHUNK:
 		for ci in (nx - 1) / CHUNK:
@@ -2349,6 +2416,7 @@ func _make_grand_ground(snow: Material) -> void:
 			verts.resize(cn * cn)
 			norms.resize(cn * cn)
 			cols.resize(cn * cn)
+			var path := false
 			for j in cn:
 				for i in cn:
 					var c := (cj * CHUNK + j + 1) * g + ci * CHUNK + i + 1
@@ -2358,6 +2426,8 @@ func _make_grand_ground(snow: Material) -> void:
 					verts[v] = Vector3(x, vs[c], z)
 					norms[v] = Vector3(vs[c - 1] - vs[c + 1], 2.0 * STEP, vs[c - g] - vs[c + g]).normalized()
 					cols[v] = Color.WHITE.lerp(PATH_TINT, tint[c])
+					if tint[c] > 0.02:
+						path = true
 			var arrays := []
 			arrays.resize(Mesh.ARRAY_MAX)
 			arrays[Mesh.ARRAY_VERTEX] = verts
@@ -2365,13 +2435,66 @@ func _make_grand_ground(snow: Material) -> void:
 			arrays[Mesh.ARRAY_COLOR] = cols
 			arrays[Mesh.ARRAY_INDEX] = ids
 			var am := ArrayMesh.new()
-			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods_path if path else lods_plain)
 			var mi := MeshInstance3D.new()
 			mi.name = "GrandGround%d" % k
 			mi.mesh = am
 			mi.material_override = snow
 			add_child(mi)
+			_lod_fit.append([mi, GROUND_LOD_GABI])
 			k += 1
+
+
+## n マス四方の格子（頂点は n+1 個四方、番号は 行 × (n+1) + 列）の面の並び。s マスおきに間引いた粗い形で、外周の辺だけは
+## 1 マスおきのまま残す。となりの 1 枚と粗さが違っても、境目の頂点が同じなので、すき間が開かない。s = 1 はふつうの並び。
+## n は s の 2 倍以上の倍数にする（角のマスの向かいの角から扇に張るので、細かい辺は 1 マスに 2 本まで）
+static func _grid_ids(n: int, s: int) -> PackedInt32Array:
+	var cn := n + 1
+	var ids := PackedInt32Array()
+	var m := n / s
+	for cj in m:
+		for ci in m:
+			var x0 := ci * s
+			var z0 := cj * s
+			var south := s > 1 and cj == 0
+			var north := s > 1 and cj == m - 1
+			var west := s > 1 and ci == 0
+			var east := s > 1 and ci == m - 1
+			if not (south or north or west or east):
+				var a := z0 * cn + x0
+				var d := a + s * cn
+				ids.append_array(PackedInt32Array([a, a + s, d, d, a + s, d + s]))
+				continue
+			# マスのまわりを 南西 → 南東 → 北東 → 北西 と回る。外周にあたる辺は 1 マスずつ刻む
+			var ring := PackedInt32Array()
+			var corner := PackedInt32Array()   # 四隅が ring の何番めか
+			for e in 4:
+				corner.append(ring.size())
+				var fine: bool = [south, east, north, west][e]
+				for q in (s if fine else 1):
+					var x: int = x0 + [q, s, s - q, 0][e]
+					var z: int = z0 + [0, q, s, s - q][e]
+					ring.append(z * cn + x)
+			# 両どなりの辺が粗い隅から扇に張る（細かい辺の上の点と一直線に並ばない）
+			var pivot := 0
+			for e in 4:
+				if not [west, south, east, north][e] and not [south, east, north, west][e]:
+					pivot = corner[e]
+					break
+			var p := ring.size()
+			for q in range(1, p - 1):
+				ids.append_array(PackedInt32Array([ring[pivot], ring[(pivot + q) % p], ring[(pivot + q + 1) % p]]))
+	return ids
+
+
+## 遠くで粗い形に替える遠さを、画質に合わせる。粗い形に付けた「マスの大きさ」が画面でこの画素より小さく見える遠さから替わる
+## （Viewport.mesh_lod_threshold。ふつうは 1 画素、ガビガビは 4 画素）。ふつうの画質では 1 km より先なので、見た目は前と同じ。
+## ガビガビでは、粒が荒いぶんだけ手前から粗くする（lod_bias は 1 より小さいほど手前から粗い。丘の地面は 80 m 先から 2 m おき）
+func _fit_lod_bias() -> void:
+	var gabi: bool = settings != null and settings.values.get("gabi", false)
+	for e in _lod_fit:
+		if is_instance_valid(e[0]):
+			(e[0] as GeometryInstance3D).lod_bias = e[1] if gabi else 1.0
 
 
 ## 地形の当たり判定を 1 枚足す（n 点四方、step m おき、まんなかが center）
@@ -2641,8 +2764,31 @@ func _ghost_from_settings(on: bool) -> void:
 var _cpu_ready := false
 
 
+## 画面の絵の層（HUD・ものづくり）を、変わったコマだけ描いて板を貼る（canvas_cache.gd）。弱いパソコン向けの画質（ガビガビ・とても軽い）だけ。
+## 板のあいだに直に描くのと同じ色だが、ふつう以上の画質は前のまま直に描く。--canvas-cache で画質によらず使い、--no-canvas-cache で使わない
+var _canvas_caches: Array = []
+
+func _make_canvas_caches() -> void:
+	if hud and is_instance_valid(hud):
+		_canvas_caches.append(CanvasCache.make(hud))
+	if craft_ui and is_instance_valid(craft_ui):
+		var cu := craft_ui
+		_canvas_caches.append(CanvasCache.make(craft_ui, func(): return cu.shop_open or cu.machine_open or cu.gear_open))   # 名前を打つ欄がある
+	_fit_canvas_cache()
+
+
+func _fit_canvas_cache() -> void:
+	var q := int(settings.values.get("quality", Settings.QUALITY_NORMAL)) if settings else 3
+	var on := (q <= 1 or args.has("canvas-cache")) and not args.has("no-canvas-cache")
+	for c in _canvas_caches:
+		if is_instance_valid(c):
+			c.want(on)
+
+
 func _apply_setting(key: String, v) -> void:
 	match key:
+		"quality":
+			_fit_canvas_cache()
 		"cpus":
 			if _cpu_ready:   # 起動のときは、出した数のまま（--roam-bots などの確かめの道具の数を、保存した値で変えない）
 				set_cpu_count(int(v))

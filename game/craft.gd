@@ -114,6 +114,7 @@ const Peg := preload("res://peg.gd")
 const Stitches := preload("res://stitches.gd")
 const BallStitches := preload("res://ball_stitches.gd")
 const ShopLocks := preload("res://shop_locks.gd")
+const Origami := preload("res://origami.gd")   # 畳む・広げる動き。使うたびに load すると、初めての米袋の出し入れで 1 コマ 35 ms ほど止まっていた（2026-12-05）
 ## 染め代（木の何個分）。何色でも、布 1 枚でも 2 枚でも、1 回染めるごとに
 ## 1 回に染める部位の数ごとの染め代（0〜4 部位）。部位が多いほど高く、まとめて染めると 1 部位ぶんずつは少し安い
 ## （2026-11-03 代表「部位数ごとに値段を上げてほしい」）
@@ -1436,7 +1437,7 @@ func _take(who: int, slot: int, item: Dictionary) -> bool:
 
 ## 畳む・広げる動き（origami.gd）を、ソリの所に置く
 func _origami(ev: Dictionary, unfolding: bool, at: Transform3D, from_who := true, speed := 1.0) -> void:
-	var o: Node3D = load("res://origami.gd").new()
+	var o: Node3D = Origami.new()
 	o.kind = ev.item.sled
 	o.fabric = ev.item.fabric
 	o.unfolding = unfolding

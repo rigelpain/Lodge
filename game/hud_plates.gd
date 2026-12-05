@@ -9,7 +9,7 @@ extends Node
 ##         印刷には紙・フェルトの凹凸を、左上からの光で陰影にしてかける（PRINT_SHADER）
 ##   形    糸巻き（ボビン）・刺繍枠は Blender の glb（props/build_hud.py）
 ##   風    滑るときの揺れ（hud_icons.gd の wind）は、板を支点のまわりに傾け（印刷も同じだけ）、板は少しあおる
-## 重さ: 3D の場面は半分の解像度で、止まっているときは 2 コマに 1 回描く。M2 で、平らな絵とほぼ同じ fps（design/hud.md）
+## 重さ: 3D の場面は半分の解像度で、置き方が変わったコマだけ描く。M2 で、平らな絵とほぼ同じ fps（design/hud.md）
 
 const Icons := preload("res://hud_icons.gd")
 const Props := preload("res://props.gd")
@@ -49,13 +49,15 @@ var prints: Control            # 印刷の入れ物（板の 3D の絵の上、�
 var vp: SubViewport
 var cam: Camera3D
 var scale_k := 0.5
-var moving := false            # 風で揺れている・ボビンが回っている（毎コマ描く）。止まっているときは 2 コマに 1 回
+var moving := false            # 風で揺れている・ボビンが回っている・引っこめの途中（hud.gd が決める。描くのは置き方が変わったコマだけ）
 var _plates := {}              # id → {node, mesh, painter, size, thick, radius, shadows, used}
 var _models := {}              # id → {node, shadows, used}
 var _side_mats := {}
 var _print_mats := {}
 var _shadow_mat: StandardMaterial3D
 var _tick := 0
+var _last: Array = []          # 前に描いたときの、板と形の置き方（end）
+const Cache := preload("res://canvas_cache.gd")
 
 
 func setup(h: CanvasLayer) -> void:
@@ -134,8 +136,17 @@ func end() -> void:
 		for sh in v.shadows:
 			sh.visible = v.used
 	_tick += 1
-	if moving or _tick % 2 == 0:
+	# 板と形の置き方・薄さ・大きさが変わったコマだけ描く（2026-12-05。前は止まっていても 2 コマに 1 回、板が 1 枚も出ていなくても描いていた。
+	# 同じ置き方なら同じ絵なので、見た目は前と同じで、変わったコマはすぐ描く）。描いたら、この絵を貼っている HUD の板（canvas_cache.gd）にも知らせる
+	var st := [vp.size, cam.size]
+	for v in _plates.values():
+		st.append_array([v.used, v.node.transform if v.used else null, v.get("fade"), v.size, v.thick, v.radius])
+	for v in _models.values():
+		st.append_array([v.used, v.node.transform if v.used else null, v.get("fade")])
+	if st != _last:
+		_last = st
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		Cache.mark(out, 2)   # この絵は HUD の層だけで使う
 
 
 func _vs() -> Vector2:
@@ -217,7 +228,11 @@ func plate(id: String, paint: Callable, rect: Rect2, radius: float, thick: float
 	h.transform = Transform2D(0.0, pos + pivot) * turn * Transform2D(0.0, -pivot)
 	h.z_index = order   # 印刷の重なりの順（重ねた札は、前の札ほど上）
 	p.modulate.a = clampf(a, 0.0, 1.0)
-	(p.material as ShaderMaterial).set_shader_parameter("rect", Vector4(rect.position.x, rect.position.y, rect.size.x, rect.size.y))
+	var pr := Vector4(rect.position.x, rect.position.y, rect.size.x, rect.size.y)
+	if v.get("print_rect") != pr:   # 陰影の場所は描き直しの合図なしに変わるので、HUD の板（canvas_cache.gd）に知らせる
+		v["print_rect"] = pr
+		(p.material as ShaderMaterial).set_shader_parameter("rect", pr)
+		Cache.mark(p)
 	if stamp == null or stamp != v.get("stamp"):
 		v["stamp"] = stamp
 		p.queue_redraw()

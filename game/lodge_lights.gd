@@ -169,6 +169,9 @@ var _lights: Array[OmniLight3D] = []
 var _base: Array[float] = []
 var _t := 0.0
 var _step := -1
+var _part: GDScript                         # 火の手本（flame.gd）
+var _parts: Array[Node3D] = []              # 火の手本の炎（自分では動かず、ここで毎コマ動かす）
+var _parts_k := -1                          # その炎を前に動かしたコマ
 
 static var _mats := {}
 static var _kits := {}                # 種類 → {mesh 道具の形を素材ごとに 1 つにまとめたもの, flames 炎の [置き方, 高さ, 幅, ガス], core 灯りの芯}
@@ -185,6 +188,7 @@ func _ready() -> void:
 		set_process(false)
 		return
 	var part: GDScript = load(FLAME_PART) if ResourceLoader.exists(FLAME_PART) else null
+	_part = part
 	for p in places():
 		var kind: String = p[0]
 		var rope: float = p[3] if p.size() > 3 else 0.0
@@ -209,7 +213,9 @@ func _ready() -> void:
 				fp.set("brightness", 0.0)
 				fp.set("seed", _lights.size() * 7 + root.get_child_count())
 				fp.position = fl[0].origin
+				fp.set("driven", true)
 				root.add_child(fp)
+				_parts.append(fp)
 				continue
 			var f := MeshInstance3D.new()
 			f.mesh = _fire(0, fl[3])
@@ -243,6 +249,8 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	if Engine.is_editor_hint():
 		return
+	if _part and not _parts.is_empty():
+		_parts_k = _part.tick(_parts, _parts_k)
 	_t += dt
 	var n := int(_t / STEP)
 	if n == _step:

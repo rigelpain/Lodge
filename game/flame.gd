@@ -58,6 +58,7 @@ void fragment() {
 @export var seed := 0
 @export var style := "felt"   # "felt" 切ったフェルト、"tissue" 薄葉紙
 var level := 1.0             # 強さ（0〜1）
+var driven := false          # true なら自分では動かず、持ち主が tick で動かす（ロッジの 106 個・暖炉の 5 個。1 つずつの毎コマの呼び出しをなくす）
 
 static var _meshes := {}     # くしゃっとさせ方 → ArrayMesh（大きさ 1。どの火も同じ形を使い回す）
 static var _mat: ShaderMaterial
@@ -82,6 +83,20 @@ func _ready() -> void:
 		_light.shadow_enabled = false
 		add_child(_light)
 	_step(Doll.frame_index())
+	if driven:
+		set_process(false)
+
+
+## 持ち主が毎コマ呼ぶ: 12 コマ／秒のコマが変わったら、炎をみな動かす（それぞれの _process と同じ）。last は持ち主が前に動かしたコマ。
+## 動かしたコマを返す（持ち主が覚えて、次に渡す）
+static func tick(list: Array, last: int) -> int:
+	var k := Doll.frame_index()
+	if k == last:
+		return k
+	for f in list:
+		if is_instance_valid(f) and f._k != k:
+			f._step(k)
+	return k
 
 
 const FAR_BASE := 20.0      # これ＋大きさ×FAR_PER_SIZE より遠い炎は止めておく (m)。キャンドルは約 27 m、焚き火は約 80 m
@@ -99,10 +114,6 @@ func _process(_dt: float) -> void:
 ## 1 コマ: 形を 2 コマごとに替え（同じ形は続けない）、大きさは強さで。灯りは 1 コマごとに揺らぐ
 func _step(k: int) -> void:
 	_k = k
-	var on := level > 0.0 and is_visible_in_tree()
-	var step := k / 2
-	var up := global_basis.orthonormalized().inverse()   # 傾いた物に付けても、炎はまっすぐ上へ
-	_body.visible = on and style != "felt"
 	# 遠くて小さな炎は止めておき、画面の外の炎は形を替えない（ロッジじゅうの火で 1 コマ 1.6 ms 使っていた。2026-11-05）
 	var cam := get_viewport().get_camera_3d()
 	var far := false
@@ -113,6 +124,12 @@ func _step(k: int) -> void:
 		far = d2 > lim * lim
 		offscreen = d2 > NEAR_ALWAYS * NEAR_ALWAYS and not cam.is_position_in_frustum(global_position)
 	_stepped = true
+	if (far or offscreen) and style == "felt" and _light == null:
+		return   # 灯りのない切ったフェルトの炎は、遠い・画面の外なら変えるものがない（下でも何も変えない。面は 1 コマ目で隠してある）
+	var on := level > 0.0 and is_visible_in_tree()
+	var step := k / 2
+	var up := global_basis.orthonormalized().inverse()   # 傾いた物に付けても、炎はまっすぐ上へ
+	_body.visible = on and style != "felt"
 	if far:
 		if _light:
 			_light.visible = on
