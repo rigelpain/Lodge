@@ -70,11 +70,96 @@ func _ready() -> void:
 	_cam.make_current()
 	_place_cam()
 	_hold(true)
+	if _freeze_wanted():
+		_freeze_bg(true)
 	if waiting:
 		_busy = "join"
 		multiplayer.connected_to_server.connect(_solo)
 	get_viewport().size_changed.connect(_layout)
 	_layout()
+
+
+func _exit_tree() -> void:
+	_freeze_bg(false)   # 読み直し（ワールドの札・ホスト・つなぐ）でも、元の窓の 3D を戻す
+
+
+## 弱い PC（画質の段 0・1）: 後ろの雪山を、止めたカメラで 1 度だけ小窓に描いて、止めた絵として貼る。元の窓は 3D を描かない。
+## 弱い PC（HD 620）では、回るカメラの雪山を毎コマ描いて、この画面が 1 秒 8 コマほどだった（ロッジと山のほうを向くので、遊ぶときより重い。
+## 2026-12-05）。置かれるのが遅れる物も入るよう、はじめの数秒に何度か描き直す。--start-live で前のとおり回す、--start-freeze でいつも止める
+var _bg_vp: SubViewport
+var _bg_layer: CanvasLayer
+var _bg_redo := [0.3, 1.0, 2.5]   # この秒に、もう 1 度描く
+
+
+func _freeze_wanted() -> bool:
+	if main.args.has("start-live"):
+		return false
+	if main.args.has("start-freeze"):
+		return true
+	return main.settings != null and int(main.settings.values.get("quality", 3)) <= 1
+
+
+func _freeze_bg(on: bool) -> void:
+	var root := get_viewport()
+	if not on:
+		if _bg_vp:
+			_bg_vp.queue_free()
+			_bg_layer.queue_free()
+			_bg_vp = null
+			_bg_layer = null
+			root.disable_3d = false
+		return
+	if _bg_vp:
+		return
+	_bg_vp = SubViewport.new()   # 元の窓と同じ世界（空・灯り・霧）を描く
+	_bg_vp.name = "StartBackdrop"
+	var cam := Camera3D.new()
+	cam.fov = _cam.fov
+	cam.near = _cam.near
+	cam.far = _cam.far
+	cam.cull_mask = _cam.cull_mask
+	_bg_vp.add_child(cam)
+	add_child(_bg_vp)
+	cam.global_transform = _cam.global_transform
+	cam.make_current()
+	_bg_layer = CanvasLayer.new()
+	_bg_layer.layer = -101   # ガビガビの粒の層（-100）の下: 粒はこの絵にもいつもどおり掛かる
+	var r := TextureRect.new()
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_SCALE
+	r.texture = _bg_vp.get_texture()
+	_bg_layer.add_child(r)
+	add_child(_bg_layer)
+	root.disable_3d = true
+	root.size_changed.connect(_bg_draw)
+	_bg_draw()
+
+
+## 元の窓の描き方（大きさ・3D の倍率・形の粗さ・灯りの影）を写して、1 度描く
+func _bg_draw() -> void:
+	if _bg_vp == null:
+		return
+	var root := get_viewport()
+	_bg_vp.size = root.size
+	_bg_vp.scaling_3d_mode = root.scaling_3d_mode
+	_bg_vp.scaling_3d_scale = root.scaling_3d_scale
+	_bg_vp.mesh_lod_threshold = root.mesh_lod_threshold
+	_bg_vp.positional_shadow_atlas_size = root.positional_shadow_atlas_size
+	_bg_vp.msaa_3d = root.msaa_3d
+	_bg_vp.screen_space_aa = root.screen_space_aa
+	_bg_vp.use_debanding = root.use_debanding
+	_bg_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func _bg_step(dt: float) -> void:
+	if _bg_redo.is_empty():
+		return
+	var t0 := _t - dt
+	if t0 < _bg_redo[0] and _t >= _bg_redo[0]:
+		_bg_redo.pop_front()
+		_bg_draw()
 
 
 ## 遊ぶ人の体と画面の表示を止めて隠す（on）か、戻す
@@ -85,6 +170,8 @@ func _hold(on: bool) -> void:
 		p.set_process_unhandled_input(not on)
 		if not on:
 			p.cam.make_current()
+	if not on:
+		_freeze_bg(false)
 	for n in [main.hud, main.craft_ui, main.self_cam, main.get("_pip_layer"), _dial()]:
 		if n:
 			n.visible = not on
@@ -117,7 +204,10 @@ func _process(dt: float) -> void:
 		_dial().visible = false
 	_copied = maxf(0.0, _copied - dt)
 	Icons.wind_t += dt
-	_place_cam()
+	if _bg_vp:
+		_bg_step(dt)
+	else:
+		_place_cam()
 	# 札の絵は、描く元が変わったコマだけ描き直す（止まった絵を毎コマ描いて、弱い PC でスクリプトだけで 1 コマ数 ms かかっていた。
 	# 2026-12-05）。札の場所が変わるときは _layout が描き直す。風があるあいだ（札が揺れる）は毎コマ
 	var wind := Icons.wind > 0.001
