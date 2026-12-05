@@ -107,13 +107,57 @@ func _ready() -> void:
 	var duel := world.get_node_or_null("Duel")
 	if duel:
 		duel.happened.connect(_on_duel)
+	if world.get("args") is Dictionary and (world.args as Dictionary).is_empty():
+		_prefetch_start()
 
 
 # ---- 読み込み ---------------------------------------------------------------
 
-func _wav(name: String) -> AudioStreamWAV:
-	if _streams.has(name):
-		return _streams[name]
+## 音のファイルを、ほかの CPU の芯で先に読んでおく（ふつうに起動したときだけ。確かめの道具は引数つきなので、いまのとおり使うときに読む）。
+## 初めて鳴らす音は、その場でファイルを読んで、館内 Mac で 1 コマ 6〜9 ms（弱い PC で 20〜30 ms）止まっていた（雪のボタンを切る・
+## 飛ばされた声・雪合戦・調理など。2026-12-05）。読んだ音は主の流れで受け取る（_adopt）。先に使った音はそのまま（同じ読み方）
+var _pf_task := -1
+var _pf_stop := false
+
+
+func _prefetch_start() -> void:
+	var names := []
+	for dir in [ProjectSettings.globalize_path("res://").path_join("../sound/wav"), "res://sound/wav"]:
+		if not DirAccess.dir_exists_absolute(dir):
+			continue
+		for f in DirAccess.get_files_at(dir):
+			if f.ends_with(".wav") and not f.get_basename() in names:
+				names.append(f.get_basename())
+	if names.is_empty():
+		return
+	# よく鳴る順に（ボタン・声・雪・足音・調理）、そのあとほか
+	var first := ["button_", "voice_", "till_snow", "snow_splat", "felt_pat", "swish", "step_snow", "cook_", "eat_"]
+	names.sort_custom(func(a: String, b: String) -> bool:
+		var ra := first.size()
+		var rb := first.size()
+		for i in first.size():
+			if ra == first.size() and a.begins_with(first[i]):
+				ra = i
+			if rb == first.size() and b.begins_with(first[i]):
+				rb = i
+		return ra < rb if ra != rb else a < b)
+	_pf_task = WorkerThreadPool.add_task(_prefetch.bind(names), false, "音の先読み")
+
+
+## ほかの芯: _wav と同じ所から同じ読み方で読み、主の流れへ渡す（_streams には触らない）
+func _prefetch(names: Array) -> void:
+	for name in names:
+		if _pf_stop:
+			return
+		call_deferred("_adopt", name, _read_wav(name))
+
+
+func _adopt(name: String, s: AudioStreamWAV) -> void:
+	if s != null and not _streams.has(name):
+		_streams[name] = _fit_loop(name, s)
+
+
+static func _read_wav(name: String) -> AudioStreamWAV:
 	var path := ProjectSettings.globalize_path("res://").path_join("../sound/wav/%s.wav" % name)
 	if not FileAccess.file_exists(path):
 		path = ProjectSettings.globalize_path("res://sound/wav/%s.wav" % name)
@@ -122,12 +166,24 @@ func _wav(name: String) -> AudioStreamWAV:
 	var packed := "res://sound/wav/%s.wav" % name
 	if s == null and FileAccess.file_exists(packed):
 		s = AudioStreamWAV.load_from_buffer(FileAccess.get_file_as_bytes(packed))
-	if s == null:
-		push_warning("音が見つからない: " + name)
-	elif name.ends_with("_loop"):
+	return s
+
+
+static func _fit_loop(name: String, s: AudioStreamWAV) -> AudioStreamWAV:
+	if name.ends_with("_loop"):
 		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		s.loop_begin = 0
 		s.loop_end = s.data.size() / 2   # 16 bit モノラル
+	return s
+
+func _wav(name: String) -> AudioStreamWAV:
+	if _streams.has(name):
+		return _streams[name]
+	var s := _read_wav(name)
+	if s == null:
+		push_warning("音が見つからない: " + name)
+	else:
+		_fit_loop(name, s)
 	_streams[name] = s
 	return s
 
@@ -385,6 +441,10 @@ static func _fill_posts(jobs: Array, pcm: PackedFloat32Array) -> void:
 
 
 func _exit_tree() -> void:
+	_pf_stop = true
+	if _pf_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_pf_task)
+		_pf_task = -1
 	if _feed_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_feed_task)
 		_feed_task = -1
