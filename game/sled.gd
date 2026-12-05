@@ -1158,6 +1158,8 @@ func _update_trail(dt: float) -> void:
 	for c in _trails.size():
 		if _trails[c].visible and _chunk_end[c] <= _trail_now and c != _chunk_i:
 			_trails[c].visible = false
+	if _still and _trail_holes[0] == Vector3.INF and _trail_holes[1] == Vector3.INF and _trail_dist[0] == 0.0 and _trail_dist[1] == 0.0:
+		return   # 置き場所が前のティックと同じ: 滑り木は 1 歩も進まず、歩みの数えも空なので、下でしても何も変わらない
 	# 遠くのソリは跡を作らない（レイも目も増やさない）
 	var cam := get_viewport().get_camera_3d()
 	var far := cam != null and cam.global_position.distance_squared_to(global_position) > TRAIL_MAKE * TRAIL_MAKE
