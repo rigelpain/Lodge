@@ -531,7 +531,6 @@ func pet_radius() -> float:
 
 var _lod_dt := 0.0
 var _lod_frame := -1
-var _far := false      # 持ち主が遠い（12 コマ／秒で動かす）
 var _unseen := false   # 持ち主が画面の外で遠い（人形の体と同じく、頭・肩の生き物の姿勢を作らない）
 
 
@@ -546,16 +545,12 @@ func _physics_process(dt: float) -> void:
 		_refresh()
 	if _doll == null or not is_instance_valid(_doll):
 		return
-	if _far and visible and Doll.frame_index() == _lod_frame:
-		_lod_dt += dt   # 遠い持ち主の 12 コマの間。霊体か・まだ遠いかは、コマの変わり目で確かめる
-		return
 	visible = not Ghost.gone(host)   # 観戦モード（ghost.gd）で持ち主が抜けているあいだは、連れも出さない（その場で待つ）
 	if not visible:
 		return
 	var lod := Doll.view_lod(_doll, _doll.global_position + Vector3.UP)
-	_far = lod > 0
 	_unseen = lod == 2 and Doll.thin_far
-	if _far:
+	if lod > 0:
 		# 遠い持ち主の小物とペットは 12 コマ／秒で（地面を探すのが重いので）
 		_lod_dt += dt
 		var lk := Doll.frame_index()

@@ -276,8 +276,9 @@ var _hd := []
 var _still_xf := Transform3D()
 var _still_n := 0
 var _still := false
-var _gn_keep := []          # [雪面の向き, 雪面までの高さ]（当たったのが動かない物か、何にも当たらなかったとき）
-var _edge_far := false      # この場所は端から EDGE_DRIFT より内
+var _gn_keep := []          # [雪面の向き, 雪面までの高さ, 測った置き場所]（当たったのが動かない物か、何にも当たらなかったとき）
+var _edge_far := false      # _edge_xf の場所は端から EDGE_DRIFT より内
+var _edge_xf := Transform3D()
 
 # 足元の影と、滑り木の跡（ステッチ）
 const TRAIL_N := 1600         # 同時に残せる歩みの数（滑り木 2 本 × 800 歩 = 約 240 m、丘を 4 回ほど滑った長さ）。あふれたら、いちばん早く消える目から使い回す
@@ -1269,7 +1270,7 @@ func _emit(a: Vector3, b: Vector3, nn: Vector3, bow: int) -> void:
 
 
 func _ground_normal() -> Vector3:
-	if _still and not _gn_keep.is_empty() and global_transform == _still_xf:
+	if _still and not _gn_keep.is_empty() and global_transform == _gn_keep[2]:   # 打ち上がって・台にあって測らなかったあいだの古い答えは使わない
 		_ground_gap = _gn_keep[1]
 		return _gn_keep[0]
 	var from := global_position + Vector3.UP * 0.5
@@ -1279,7 +1280,7 @@ func _ground_normal() -> Vector3:
 	_ground_gap = global_position.y - float(hit.position.y) if hit else INF
 	var n: Vector3 = hit.normal if hit else Vector3.UP
 	var fixed: bool = not hit or (hit.collider is StaticBody3D and not hit.collider is AnimatableBody3D)
-	_gn_keep = [n, _ground_gap] if fixed else []
+	_gn_keep = [n, _ground_gap, global_transform] if fixed else []
 	return n
 
 
@@ -1567,11 +1568,12 @@ func _edge_drift(dt: float) -> void:
 	var w := get_parent()
 	if w == null or not w.has_method("edge_gap"):
 		return
-	if _still and _edge_far:
+	if _still and _edge_far and global_transform == _edge_xf:
 		return
 	var p := global_position
 	var gap: float = w.edge_gap(p.x, p.z)
 	_edge_far = gap >= EDGE_DRIFT
+	_edge_xf = global_transform
 	if gap >= EDGE_DRIFT:
 		return
 	var e := 0.5
