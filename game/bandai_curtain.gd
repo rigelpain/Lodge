@@ -226,20 +226,52 @@ func _front_point(s: float, u: float, h: float, et: float, eb: float) -> Vector3
 
 
 func _front_mesh(s: float, et: float, eb: float) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var full := W / 2.0 + OVERLAP
+	var vs := PackedVector3Array()
+	vs.resize((ROWS + 1) * (COLS + 1))
+	var uv := PackedVector2Array()
+	uv.resize(vs.size())
+	var i := 0
 	for r in ROWS + 1:
 		var h := float(r) / ROWS
 		for c in COLS + 1:
 			var u := float(c) / COLS
 			# 絵は閉じた幕 2 枚で一枚の布になるよう、左は左半分、右は右半分（真ん中で 0.5）
 			var tx := u * 0.5 if s < 0 else 1.0 - u * 0.5
-			st.set_uv(Vector2(tx, h))
-			st.add_vertex(_front_point(s, u, h, et, eb))
-	_grid_index(st, ROWS, COLS)
+			uv[i] = Vector2(tx, h)
+			vs[i] = _front_point(s, u, h, et, eb)
+			i += 1
+	return grid_mesh(vs, uv, ROWS, COLS)
+
+
+## 升目の幕（点と絵の座標は行ごとに cols + 1 個）を形にする。SurfaceTool に 1 点・1 添え字ずつ入れるのと同じ形を、まとめて渡して作る
+## （開け閉めのあいだ 1 秒 12 回作り直すので、1 点ずつの呼び出しが重かった）
+static func grid_mesh(vs: PackedVector3Array, uv: PackedVector2Array, rows: int, cols: int, tangents := false) -> ArrayMesh:
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_INDEX] = _grid_indices(rows, cols)
+	var st := SurfaceTool.new()
+	st.create_from_arrays(arr)
 	st.generate_normals()
+	if tangents:
+		st.generate_tangents()
 	return st.commit()
+
+
+static var _grid_idx := {}   # [rows, cols] → _grid_index と同じ並びの添え字
+
+
+static func _grid_indices(rows: int, cols: int) -> PackedInt32Array:
+	var key := Vector2i(rows, cols)
+	if not _grid_idx.has(key):
+		var idx := PackedInt32Array()
+		for r in rows:
+			for c in cols:
+				var a := r * (cols + 1) + c
+				idx.append_array([a, a + cols + 1, a + 1, a + 1, a + cols + 1, a + cols + 2])
+		_grid_idx[key] = idx
+	return _grid_idx[key]
 
 
 ## 横の幕（留めたまま）: 前の柱から後ろの柱まで、ゆるいひだ

@@ -217,8 +217,11 @@ func _point(s: float, u: float, f: float, inset: float, e: float, folded := true
 
 ## 片側の幕の形。outer は外の和紙（上の真ん中を V に切る）、そうでなければ裏の朱の紙（切らない。V の所に見える）
 func _mesh(s: float, et: float, eb: float, outer: bool) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var vs := PackedVector3Array()
+	vs.resize((ROWS + 1) * (COLS + 1))
+	var uv := PackedVector2Array()
+	uv.resize(vs.size())
+	var i := 0
 	for r in ROWS + 1:
 		for c in COLS + 1:
 			var u := float(c) / COLS
@@ -229,9 +232,7 @@ func _mesh(s: float, et: float, eb: float, outer: bool) -> ArrayMesh:
 				f = cut + (1.0 - cut) * f
 			else:
 				inset = 0.014
-			st.set_uv(Vector2(u, f))
-			st.add_vertex(_point(s, u, f, inset, lerpf(et, eb, pow(f, 1.4)), outer))
-	BandaiCurtain._grid_index(st, ROWS, COLS)
-	st.generate_normals()
-	st.generate_tangents()
-	return st.commit()
+			uv[i] = Vector2(u, f)
+			vs[i] = _point(s, u, f, inset, lerpf(et, eb, pow(f, 1.4)), outer)
+			i += 1
+	return BandaiCurtain.grid_mesh(vs, uv, ROWS, COLS, true)
