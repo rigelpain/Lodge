@@ -75,7 +75,11 @@ static func keys_of(slot: String) -> Array:
 
 
 static func scene(key: String) -> PackedScene:
-	return load("res://pals/%s_%s.glb" % ["pet" if PET.has(key) else "perch", key]) as PackedScene
+	return load(path(key)) as PackedScene
+
+
+static func path(key: String) -> String:
+	return "res://pals/%s_%s.glb" % ["pet" if PET.has(key) else "perch", key]
 
 
 ## 部品の節点の名前から、Blender の重なりよけの番号（.001・_001）を外す

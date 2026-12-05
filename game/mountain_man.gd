@@ -18,6 +18,7 @@ extends Node3D
 const Doll := preload("res://doll.gd")
 const Goods := preload("res://mountain_goods.gd")
 const Pals := preload("res://pals.gd")
+const Prefetch := preload("res://prefetch.gd")
 const Ghost := preload("res://ghost.gd")
 
 const MODEL := "res://person/yamaotoko.glb"
@@ -159,6 +160,9 @@ func _load_pen() -> void:
 	add_child(pp)
 	for e in PEN_PETS:
 		await get_tree().process_frame   # 1 コマに 1 匹ずつ（一度に並べると 1 コマが引っかかる）
+		await Prefetch.wait(get_tree(), Pals.path(e[0]))   # 裏で読んでいる途中なら、読み終わるまで待つ
+		if not is_instance_valid(pp) or not pp.is_inside_tree():
+			return
 		pp.add(e[0], e[1], float(e[2]), e[3])
 
 
@@ -189,6 +193,8 @@ func _process(dt: float) -> void:
 	if not _pen_loaded and _check_t <= 0.0:
 		_check_t = 0.5
 		var you: Node3D = main.get("player") if main else null
+		if you and you.global_position.distance_to(global_position) < NEAR_LOAD + Prefetch.AHEAD:   # 生き物の glb は少し遠いうちから裏で読む
+			Prefetch.want(PEN_PETS.map(func(e): return Pals.path(e[0])))
 		if you == null or you.global_position.distance_to(global_position) < NEAR_LOAD:
 			_load_pen()
 	var fi := Doll.frame_index()
