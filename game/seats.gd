@@ -43,6 +43,8 @@ var seats: Array = []        # 席: {kind, pos（腰を下ろす座面の上、�
 var taken := {}              # 席の番号 → 座っている人の番号
 var seat_of := {}            # 人の番号 → 席の番号
 var _found := false
+var _box := AABB()           # near(): 全部の席を囲む箱（_box_n は作ったときの席の数）
+var _box_n := 0
 
 
 func _physics_process(_dt: float) -> void:
@@ -122,6 +124,18 @@ func seat(i: int) -> Dictionary:
 ## 立っている at（足もと）から look（見ている向き）で、座れる空いた席の番号。なければ -1。
 ## 近くて、見ている向きにある席を選ぶ（すぐそばなら向きは問わない）。床の高さが違う席（1 階と 2 階）は選ばない
 func near(at: Vector3, look: Vector3) -> int:
+	# 全部の席を囲む箱（下の判定で外れる分だけ広げる）の外なら、どの席も選ばれない。歩いているあいだ毎コマ呼ばれ、
+	# ゲレンデにいても全席を見ていた（2026-12-05）。席は _find でしか増えず、場所も変わらないので、数が変わったときだけ作る
+	if _box_n != seats.size():
+		_box_n = seats.size()
+		_box = AABB()
+		for k in seats.size():
+			var q := Vector3(seats[k].pos.x, seats[k].stand.y, seats[k].pos.z)
+			_box = AABB(q, Vector3.ZERO) if k == 0 else _box.expand(q)
+		var m := Vector3(REACH + 0.01, 0.61, REACH + 0.01)
+		_box = AABB(_box.position - m, _box.size + m * 2.0)
+	if seats.is_empty() or not _box.has_point(at):
+		return -1
 	var best := -1
 	var best_score := INF
 	look.y = 0

@@ -118,8 +118,18 @@ func _process(dt: float) -> void:
 	_copied = maxf(0.0, _copied - dt)
 	Icons.wind_t += dt
 	_place_cam()
-	_view.queue_redraw()
+	# 札の絵は、描く元が変わったコマだけ描き直す（止まった絵を毎コマ描いて、弱い PC でスクリプトだけで 1 コマ数 ms かかっていた。
+	# 2026-12-05）。札の場所が変わるときは _layout が描き直す。風があるあいだ（札が揺れる）は毎コマ
+	var wind := Icons.wind > 0.001
+	var st := [_view.size, _hover, _busy, _copied > 0.0, fail, _ip.has_focus(), main.stage, Icons.user_scale,
+		Icons.wind if wind else 0.0, Icons._wt() if wind else 0.0]
+	if st != _paint_stamp:
+		_paint_stamp = st
+		_view.queue_redraw()
 	_test_pick()
+
+
+var _paint_stamp := []
 
 
 ## 確かめ用: --start-pick=solo|host|join:番号 で、4 秒後にその札を本物のクリックで押す
@@ -183,6 +193,7 @@ func _layout() -> void:
 	_go_rect = Rect2(Vector2(field.end.x + jr.size.x * 0.04, field.position.y), Vector2(field.size.y, field.size.y))
 	var hr: Rect2 = _cards.host
 	_copy_rect = Rect2(Vector2(hr.end.x - hr.size.x * 0.24, hr.position.y + hr.size.y * 0.72), Vector2(field.size.y, field.size.y))
+	_view.queue_redraw()
 
 
 func _unhandled_input(e: InputEvent) -> void:

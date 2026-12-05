@@ -461,6 +461,8 @@ func _feed_cycle(u: float) -> Vector3:
 
 
 func _count_helpers() -> void:
+	if phase != Phase.CHARGE:
+		return   # 数えた値を読むのは、ためているあいだだけ（_run_needle の charge・足踏みの音）。ほかのときは、最後の値のまま
 	_helpers = Vector2i.ZERO
 	if world == null:
 		return

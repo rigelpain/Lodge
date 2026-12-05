@@ -975,6 +975,9 @@ func _redraw_parts() -> void:
 		cam = [(sc._frame as Control).get_global_rect(), sc.get("hidden")]
 	var purse := [coins - _pending > 0 or not _flies.is_empty(), Craft.split(coins - _pending).hash(), craft.scope(who).is_empty()]
 	_stamp_part("", [_view.size, frame if busy else 0])
+	# 引っこめきって画面の外にあるあいだは、光りと時計による追いつきでは描き直さない（見えない。出てくる動きが始まれば base の tuck が変わる）
+	var away := Icons.tuck >= 0.999 and not busy
+	var tick := func(ms: int) -> int: return 0 if away else ms
 	# 持ち物の列
 	var popping := false
 	for k in _pop:
@@ -984,12 +987,12 @@ func _redraw_parts() -> void:
 	if busy or popping or _bar_a < 1.0 or _name_t > 0.0:
 		_stamp_part("bar", [frame])
 	else:
-		_stamp_part("bar", base + purse + [craft.hands.get(who, -1), craft.bag(who).hash(), craft.scope(who).hash(), now / 1000])
+		_stamp_part("bar", base + purse + [craft.hands.get(who, -1), craft.bag(who).hash(), craft.scope(who).hash(), tick.call(now / 1000)])
 	# 財布
 	if busy or _coin_pop > 0.0 or _bar_a < 1.0:
 		_stamp_part("coins", [frame])
 	else:
-		if coins >= 10:
+		if coins >= 10 and not away:
 			var k := Doll.frame_index()
 			if k != _shine_k:
 				_shine_k = k
@@ -998,7 +1001,7 @@ func _redraw_parts() -> void:
 				_shine_due -= 1
 				if _shine_due == 0:
 					_shine_tick += 1
-		_stamp_part("coins", base + purse + [coins, _pending, _shine_tick if coins >= 10 else 0, (now + 50) / 250])
+		_stamp_part("coins", base + purse + [coins, _pending, _shine_tick if coins >= 10 and not away else 0, tick.call((now + 50) / 250)])
 	# 飛んでいるボタン（なくなったコマにもう一度描いて、何も残さない）
 	_stamp_part("flies", [frame] if busy or not _flies.is_empty() else base + [0])
 	# 装備の札（I・N・R）と雪玉の帯は、刺繍枠（自分の小窓）の上に付いていて、滑るときの風で枠と一緒に震える（self_cam.gd）。
@@ -1016,10 +1019,10 @@ func _redraw_parts() -> void:
 			hoop = [fr.size, false]
 			hoop_at = fr.position
 	if _stamp_part("gear", base + hoop + [craft.sacks.get(who, []).hash(), craft.sack_sel.get(who, 0), craft.sack(who).hash(), craft.sack_sled(who) != null,
-			craft.lantern(who).hash(), craft.lamp_on(who), (now + 350) / 1000]):
+			craft.lantern(who).hash(), craft.lamp_on(who), tick.call((now + 350) / 1000)]):
 		_drawn_at["gear"] = hoop_at
 	# 雪玉の帯
-	if _stamp_part("balls", [frame] if _ball_pop > 0.0 else base + hoop + [_balls, _ball_dir, (now + 700) / 1000]):
+	if _stamp_part("balls", [frame] if _ball_pop > 0.0 else base + hoop + [_balls, _ball_dir, tick.call((now + 700) / 1000)]):
 		_drawn_at["balls"] = hoop_at
 	for part in ["gear", "balls"]:
 		var from: Vector2 = _drawn_at.get(part, Vector2.INF)
