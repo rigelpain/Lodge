@@ -115,12 +115,14 @@ func _ready() -> void:
 	_pull = _make_tube(PULL_SEG + 1, pl)
 	for r in [0.036, 0.03]:
 		var k := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = r
-		sm.height = r * 1.6
-		sm.radial_segments = 10
-		sm.rings = 5
-		k.mesh = sm
+		if not _knot_cache.has(r):
+			var sm := SphereMesh.new()
+			sm.radius = r
+			sm.height = r * 1.6
+			sm.radial_segments = 10
+			sm.rings = 5
+			_knot_cache[r] = sm
+		k.mesh = _knot_cache[r]
 		k.material_override = material()
 		k.top_level = true
 		add_child(k)
@@ -149,8 +151,37 @@ func _link(i: int, j: int, len: float) -> void:
 	_rest.append(len)
 
 
+static var _grid_cache := {}   # 点の数 → 管の格子（どのソリでも同じ。ソリを出すたびに作ると、弱い PC で 1 台 2〜3 ms かかっていた）
+static var _coil_cache := {}   # 結び先と手すりの向き → 巻きの形（ソリの種類ごとに同じ）
+static var _knot_cache := {}   # 半径 → 結び目の玉
+
+
 ## 点 m 個の管。形は頂点シェーダーが点から作るので、ここでは周り（UV.x）と何番目の点か（UV.y）の格子だけ
 func _make_tube(m: int, seg_len: float) -> MeshInstance3D:
+	if not _grid_cache.has(m):
+		_grid_cache[m] = _tube_grid(m)
+	var am: ArrayMesh = _grid_cache[m]
+	if _shader == null:
+		_shader = Shader.new()
+		_shader.code = TUBE_SHADER
+	var sm := ShaderMaterial.new()
+	sm.shader = _shader
+	sm.set_shader_parameter("count", m)
+	sm.set_shader_parameter("radius", RADIUS)
+	sm.set_shader_parameter("seg_len", seg_len)
+	sm.set_shader_parameter("pitch", PITCH)
+	sm.set_shader_parameter("albedo_tex", material().albedo_texture)
+	sm.set_shader_parameter("normal_tex", material().normal_texture)
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	mi.material_override = sm
+	mi.top_level = true   # 点は世界の座標
+	add_child(mi)
+	mi.global_transform = Transform3D.IDENTITY
+	return mi
+
+
+static func _tube_grid(m: int) -> ArrayMesh:
 	var rows := (m - 1) * SUB + 1
 	var uv := PackedVector2Array()
 	var v := PackedVector3Array()
@@ -180,24 +211,7 @@ func _make_tube(m: int, seg_len: float) -> MeshInstance3D:
 	arrays[Mesh.ARRAY_INDEX] = idx
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	if _shader == null:
-		_shader = Shader.new()
-		_shader.code = TUBE_SHADER
-	var sm := ShaderMaterial.new()
-	sm.shader = _shader
-	sm.set_shader_parameter("count", m)
-	sm.set_shader_parameter("radius", RADIUS)
-	sm.set_shader_parameter("seg_len", seg_len)
-	sm.set_shader_parameter("pitch", PITCH)
-	sm.set_shader_parameter("albedo_tex", material().albedo_texture)
-	sm.set_shader_parameter("normal_tex", material().normal_texture)
-	var mi := MeshInstance3D.new()
-	mi.mesh = am
-	mi.material_override = sm
-	mi.top_level = true   # 点は世界の座標
-	add_child(mi)
-	mi.global_transform = Transform3D.IDENTITY
-	return mi
+	return am
 
 
 ## 先の位置（世界）。持っていない紐を拾うときに使う
@@ -428,6 +442,18 @@ func _send(mi: MeshInstance3D, pts: PackedVector3Array) -> void:
 
 ## 手すりの両端の巻き（ソリの座標で一度だけ作る）
 func _coil_mesh() -> ArrayMesh:
+	# 結び先はソリの置き場所から読み戻すので、置くたびに小数のすみがわずかに違う。0.1 mm に丸めて同じ形とみなす
+	var key := []
+	for p in [_ties[0], _ties[1], _tie_axis[0], _tie_axis[1]]:
+		key.append(p.snappedf(0.0001))
+	if not _coil_cache.has(key):
+		if _coil_cache.size() > 32:
+			_coil_cache.clear()
+		_coil_cache[key] = _make_coil()
+	return _coil_cache[key]
+
+
+func _make_coil() -> ArrayMesh:
 	var v := PackedVector3Array()
 	var nm := PackedVector3Array()
 	var tg := PackedFloat32Array()
