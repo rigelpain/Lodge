@@ -913,7 +913,7 @@ func _seat_start() -> void:
 			surfs.append(mi.mesh.surface_get_arrays(si))
 		input.append([ids, names, rests, poses, surfs])
 	var box := []
-	_seat_mine = WorkerThreadPool.add_task(_seat_measure.bind(input, box), false, "座る形")
+	_seat_mine = WorkerThreadPool.add_task(_seat_measure.bind(input, box), true, "座る形")   # 高い優先度: 低い優先度の枠（弱い PC で 1 つ）を待たない
 	_seat_tasks[kind] = [_seat_mine, box]
 
 

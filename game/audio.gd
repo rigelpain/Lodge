@@ -107,17 +107,22 @@ func _ready() -> void:
 	var duel := world.get_node_or_null("Duel")
 	if duel:
 		duel.happened.connect(_on_duel)
-	if world.get("args") is Dictionary and (world.args as Dictionary).is_empty():
+	# 起動の引数で決める（スタート画面のホスト・つなぐ・ワールドの切り替え・天下森が足す引数では止めない）。確かめの道具（-s）でも読まない
+	if OS.get_cmdline_user_args().is_empty() and Engine.get_main_loop().get_script() == null:
 		_prefetch_start()
 
 
 # ---- 読み込み ---------------------------------------------------------------
 
 ## 音のファイルを、ほかの CPU の芯で先に読んでおく（ふつうに起動したときだけ。確かめの道具は引数つきなので、いまのとおり使うときに読む）。
+## 低い優先度の仕事は同時に「芯の数 × 0.3」までしか動かない（4 スレッドの弱い PC では 1 つ）ので、数個ずつの小さな仕事に分け、
+## 1 つ終わってから次を投げる（そのあいだにほかの仕事が順番を取れる）。
 ## 初めて鳴らす音は、その場でファイルを読んで、館内 Mac で 1 コマ 6〜9 ms（弱い PC で 20〜30 ms）止まっていた（雪のボタンを切る・
 ## 飛ばされた声・雪合戦・調理など。2026-12-05）。読んだ音は主の流れで受け取る（_adopt）。先に使った音はそのまま（同じ読み方）
 var _pf_task := -1
 var _pf_stop := false
+var _pf_left := []          # まだ読んでいない音の名前
+const PF_CHUNK := 6         # 1 つの仕事で読む数
 
 
 func _prefetch_start() -> void:
@@ -141,6 +146,19 @@ func _prefetch_start() -> void:
 			if rb == first.size() and b.begins_with(first[i]):
 				rb = i
 		return ra < rb if ra != rb else a < b)
+	_pf_left = names
+	_prefetch_next()
+
+
+## 前の仕事を受け取り、次の数個を投げる（主の流れ）
+func _prefetch_next() -> void:
+	if _pf_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_pf_task)
+		_pf_task = -1
+	if _pf_stop or _pf_left.is_empty():
+		return
+	var names := _pf_left.slice(0, PF_CHUNK)
+	_pf_left = _pf_left.slice(PF_CHUNK)
 	_pf_task = WorkerThreadPool.add_task(_prefetch.bind(names), false, "音の先読み")
 
 
@@ -150,6 +168,7 @@ func _prefetch(names: Array) -> void:
 		if _pf_stop:
 			return
 		call_deferred("_adopt", name, _read_wav(name))
+	call_deferred("_prefetch_next")
 
 
 func _adopt(name: String, s: AudioStreamWAV) -> void:
@@ -413,7 +432,7 @@ func _feed_posts(listener: Vector3, dt: float) -> void:
 		# 風で近づいたり遠のいたり。柱ごとに位相が違う
 		post.player.volume_db = 2.0 + 3.5 * _noise.get_noise_1d(_clock * 6.0 + post.sway)
 	if not jobs.is_empty():
-		_feed_task = WorkerThreadPool.add_task(_fill_posts.bind(jobs, _pcm), false, "柱の音")
+		_feed_task = WorkerThreadPool.add_task(_fill_posts.bind(jobs, _pcm), true, "柱の音")   # 高い優先度: 低い優先度の枠が先読みなどでふさがっていても待たない
 
 
 ## 柱ごとに、曲の波形を読む位置 idx から adv ずつ進めて n 個作り、送る（ほかの芯で動く。ノードには触らない）
