@@ -328,6 +328,7 @@ var _st: Dictionary = STITCHES.zigzag            # いまの縫い目（STITCHES
 var _stitch_name := "zigzag"
 var _trail_n := TRAIL_N                          # 目の数（TRAIL_N × per）
 var _trail_chunk := TRAIL_CHUNK                  # 塊の目の数
+var _chunk_n := PackedInt32Array()               # 塊ごとの目の数（場面へ足すまで MultiMesh の数は 0 にしておく）
 var _trail_rng := RandomNumberGenerator.new()
 var snow_lift := Callable()   # (x, z) → 見た目の雪面が当たり判定からずれる量。main が渡す
 # ---- 見た目を、見た目の雪面に載せる（2026-11-08 代表「二人乗りソリが雪に底が埋もれがち」「ソリのなかに雪が底から貫通するような感じ」）。
@@ -514,6 +515,7 @@ func _retire_trail() -> void:
 		else:
 			mi.queue_free()
 	_trails.clear()
+	_chunk_n.clear()
 	_chunk_i = 0
 	_chunk_fill = 0
 	_trail_used = 0
@@ -1061,8 +1063,10 @@ func _make_trail() -> void:
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_custom_data = true
 		mm.mesh = _stitch
-		mm.instance_count = mini(_trail_chunk, _trail_n - c * _trail_chunk)
-		mm.visible_instance_count = 0
+		# 数は、初めて目を縫うときに場面へ足してから決める（_chunk_ready）。数を持った MultiMesh を場面へ足すと、
+		# 描画の待ちで 1 回 2〜6 ms 止まっていた（M3 Max でも。滑り出すたびと、200 目ごとに引っかかる。2026-12-06 測定）
+		mm.instance_count = 0
+		_chunk_n.append(mini(_trail_chunk, _trail_n - c * _trail_chunk))
 		mi.multimesh = mm
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = TRAIL_SEE
@@ -1107,10 +1111,9 @@ func trail_life() -> float:
 
 ## 次の目を置く番号。塊はいつも続いた跡だけを持つ。満ちたら、または離れた所へ来たら、次の塊へ移る
 func _trail_slot(a: Vector3) -> int:
-	var mm := _trails[_chunk_i].multimesh
-	if _chunk_fill >= mm.instance_count or (_chunk_fill > 0 and a.distance_to(_chunk_from) > TRAIL_CHUNK_SPAN):
+	if _chunk_fill >= _chunk_n[_chunk_i] or (_chunk_fill > 0 and a.distance_to(_chunk_from) > TRAIL_CHUNK_SPAN):
 		_next_chunk()
-		mm = _trails[_chunk_i].multimesh
+	var mm := _chunk_ready(_chunk_i)
 	if _chunk_fill == 0:
 		_chunk_from = a
 	var slot := _chunk_i * _trail_chunk + _chunk_fill
@@ -1118,6 +1121,18 @@ func _trail_slot(a: Vector3) -> int:
 	mm.visible_instance_count = _chunk_fill
 	_trail_used = maxi(_trail_used, slot + 1)
 	return slot
+
+
+## 塊 c を場面へ足し、目の数を決める（まだなら）。数 0 で足してから数を決めると、描画の待ちが起きない
+func _chunk_ready(c: int) -> MultiMesh:
+	var chunk := _trails[c]
+	if chunk.get_parent() == null:
+		add_child(chunk)
+	var mm := chunk.multimesh
+	if mm.instance_count == 0:
+		mm.instance_count = _chunk_n[c]
+		mm.visible_instance_count = 0
+	return mm
 
 
 ## 次の塊へ: 先の塊から順に見て、消えきった塊。なければいちばん早く消える塊を丸ごと使い回す（跡のいちばん古い端が消える）
@@ -1137,7 +1152,7 @@ func _next_chunk() -> void:
 	var mm := _trails[best].multimesh
 	mm.visible_instance_count = 0
 	mm.custom_aabb = AABB()
-	for i in mm.instance_count:
+	for i in _chunk_n[best]:
 		_trail_end[best * _trail_chunk + i] = -1.0
 
 
@@ -1258,8 +1273,6 @@ func _emit(a: Vector3, b: Vector3, nn: Vector3, bow: int) -> void:
 	_trail_end[slot] = _trail_now + life
 	_chunk_end[ci] = maxf(_chunk_end[ci], _trail_now + life)
 	var chunk := _trails[ci]
-	if chunk.get_parent() == null:
-		add_child(chunk)
 	var mm := chunk.multimesh
 	var j := slot % _trail_chunk
 	_chunk_grow(mm, a, b)

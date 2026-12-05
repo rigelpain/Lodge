@@ -9,6 +9,7 @@ extends Node3D
 ## 置き方は main.gd（ロッジの 1 階の南西の隅、紙細工屋さんのテントの南どなり）。この節の FRONT（+Z）が人台の正面。後ろは長い布
 
 const Doll := preload("res://doll.gd")
+const Prefetch := preload("res://prefetch.gd")
 const Look := preload("res://look.gd")
 const Props := preload("res://props.gd")
 const Sense := preload("res://stall_sense.gd")
@@ -144,6 +145,9 @@ func _load_dolls() -> void:
 	_loaded = true
 	for k in _hangers:
 		await get_tree().process_frame
+		await Prefetch.wait(get_tree(), Doll.SCENES[k])   # 裏で読んでいる途中なら、読み終わるまで待つ
+		if not is_inside_tree():
+			return
 		var top: float = Doll.TOP[k]
 		var s := HANG / top
 		var inst: Node3D = (load(Doll.SCENES[k]) as PackedScene).instantiate()
@@ -196,7 +200,10 @@ func _process(dt: float) -> void:
 	_check_t -= dt
 	if not _loaded and _check_t <= 0.0:
 		_check_t = 0.5
-		if player.global_position.distance_to(global_position) < NEAR_LOAD:
+		var d := player.global_position.distance_to(global_position)
+		if d < NEAR_LOAD + Prefetch.AHEAD:   # 人形の glb は少し遠いうちから裏で読む
+			Prefetch.want(_hangers.keys().map(func(k): return Doll.SCENES[k]))
+		if d < NEAR_LOAD:
 			_load_dolls()
 	if not _loaded:
 		return

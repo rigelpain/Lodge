@@ -91,6 +91,8 @@ const MAP_DROP_EVERY := {"hill": Vector2(12.0, 24.0), "mountain": Vector2(20.0, 
 const MAP_LIFE := {"hill": 1.5, "mountain": 3.0, "grand": 3.0}   # 埋もれきるまでの時間（LIFE）に掛ける
 const AWAY := 3.0                    # ほかのボタンから、これより離して置く (m)
 const SPOT_R := Vector2(7.0, 45.0)   # 置く、頂上からの距離 (m)
+const SPOT_CANDS := 40               # 置き場所の候補の数
+const SPOT_PER_TICK := 8             # 1 コマ（物理）に調べる候補の数。40 か所を 5 コマで
 const COLORS := ["B8402E", "34477E", "D9A53C", "5E8A4E", "C2577E", "2F7F86"]   # 糸の色（赤・藍・からし・緑・桃・青緑）。一つずつ選ぶ
 # 高い所から長く滑るほど通れる所に出やすく（_pick_spot）。
 # 初めは決めた形（頂上からふもと（+z。登り道の側）へ下る道を中心に、頂上に近いほど多い）、
@@ -194,6 +196,8 @@ var _next_id := 1
 var _drop_t := {"hill": FIRST_DROP, "mountain": FIRST_DROP, "grand": FIRST_DROP}   # 山ごと
 var _burst := {"hill": FIRST_BURST, "mountain": FIRST_BURST, "grand": FIRST_BURST}
 var _rng := RandomNumberGenerator.new()
+var _spot_jobs := {}            # ホスト: 山 → 途中の置き場所探し（_spot_begin）
+var _spot_q: PhysicsShapeQueryParameters3D   # 置き場所の重なりを調べる球（使い回す）
 var _noise := FastNoiseLite.new()   # 風
 var _life_noise := FastNoiseLite.new()
 var _traffic := {}              # ます目 → 重み
@@ -306,10 +310,16 @@ func _physics_process(dt: float) -> void:
 			if _drop_t[m] <= 0.0:
 				_drop_t[m] = 0.4 if _burst[m] > 0 else _rng.randf_range(MAP_DROP_EVERY[m].x, MAP_DROP_EVERY[m].y)
 				_burst[m] -= 1
-				if _live(m) < int(MAP_MAX[m]):
-					var p := _pick_spot(m)
-					if p != Vector3.INF:
-						drop_at(p)
+				if not _spot_jobs.has(m) and _live(m) < int(MAP_MAX[m]):
+					_spot_jobs[m] = _spot_begin(m)
+		# 置き場所探しは 1 コマに SPOT_PER_TICK か所ずつ（候補 40 か所を一度に調べると、弱い PC で 1 コマに 5〜10 ms かかっていた）
+		for m in _spot_jobs.keys():
+			var job: Dictionary = _spot_jobs[m]
+			if _spot_step(job, SPOT_PER_TICK):
+				_spot_jobs.erase(m)
+				var p := _spot_end(job)
+				if p != Vector3.INF and _live(m) < int(MAP_MAX[m]):
+					drop_at(p)
 	_check_hits()
 	_do_cuts()
 
@@ -398,12 +408,13 @@ func _free_spot(p: Vector3) -> bool:
 			return false
 	if not is_inside_tree():
 		return true
-	var q := PhysicsShapeQueryParameters3D.new()
-	var sph := SphereShape3D.new()
-	sph.radius = 1.4
-	q.shape = sph
-	q.transform = Transform3D(Basis(), _on_snow(p) + Vector3.UP * 1.6)
-	for hit in get_world_3d().direct_space_state.intersect_shape(q, 4):
+	if _spot_q == null:
+		var sph := SphereShape3D.new()
+		sph.radius = 1.4
+		_spot_q = PhysicsShapeQueryParameters3D.new()
+		_spot_q.shape = sph
+	_spot_q.transform = Transform3D(Basis(), _on_snow(p) + Vector3.UP * 1.6)
+	for hit in get_world_3d().direct_space_state.intersect_shape(_spot_q, 4):
 		var c: Object = hit.collider
 		if c is StaticBody3D and (c as Node).get_child_count() > 0 and (c as Node).get_child(0) is CollisionShape3D \
 				and ((c as Node).get_child(0) as CollisionShape3D).shape is HeightMapShape3D:
@@ -416,9 +427,25 @@ func _free_spot(p: Vector3) -> bool:
 
 ## 置き場所を選ぶ: 候補をいくつか取り、重み（spot_weight）で引く。m は山（"hill"・"mountain"）
 func _pick_spot(m := "hill") -> Vector3:
-	var cands := []
-	var total := 0.0
-	for i in 40:
+	var job := _spot_begin(m)
+	_spot_step(job, SPOT_CANDS)
+	return _spot_end(job)
+
+
+## 置き場所探しを始める（_spot_step で少しずつ候補を調べ、_spot_end で引く）
+func _spot_begin(m: String) -> Dictionary:
+	return {"m": m, "cands": [], "total": 0.0, "i": 0}
+
+
+## 候補を n か所まで調べる。SPOT_CANDS か所調べ終わったら true
+func _spot_step(job: Dictionary, n: int) -> bool:
+	var m: String = job.m
+	var cands: Array = job.cands
+	var total: float = job.total
+	var i0: int = job.i
+	var i1 := mini(i0 + n, SPOT_CANDS)
+	job.i = i1
+	for i in range(i0, i1):
 		var p: Vector3
 		var w: float
 		if m == "mountain":
@@ -440,9 +467,15 @@ func _pick_spot(m := "hill") -> Vector3:
 			continue
 		cands.append([p, w])
 		total += w
+	job.total = total
+	return i1 >= SPOT_CANDS
+
+
+func _spot_end(job: Dictionary) -> Vector3:
+	var cands: Array = job.cands
 	if cands.is_empty():
 		return Vector3.INF
-	var pick := _rng.randf() * total
+	var pick := _rng.randf() * float(job.total)
 	for c in cands:
 		pick -= c[1]
 		if pick <= 0.0:
@@ -1176,6 +1209,7 @@ func clear() -> void:
 		if is_instance_valid(b.root):
 			b.root.queue_free()
 	buttons.clear()
+	_spot_jobs.clear()
 
 
 ## 確かめ用: 番号 id のボタンを、いま風下（向き wd・世界）へ rolls 回転がす
