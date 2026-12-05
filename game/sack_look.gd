@@ -10,6 +10,12 @@ const DENT_R := 0.17         # へこみの半径 (m)
 const RING_R := 0.27         # ふくらむ輪の半径 (m)
 
 
+## 作った形（元の形・段・座る所 → 形）。仲間は滑りに出るたびに新しい米袋のソリを作るので、ソリごとに覚えるだけでは
+## 毎回作り直していた（1 回 7 ms ほど。弱い PC で 1 コマ 20 ms あまり止まる。2026-12-05）。形は読むだけで、色は面ごとの差し替えの素材なので、
+## ソリどうしで同じ形を使ってよい
+static var _made := {}
+
+
 ## gs の米袋の形を段 stage にする。seat は座る所（ソリの座標）
 static func set_stage(gs: Node3D, seat: Vector3, stage: int) -> void:
 	var body: Node3D = gs.get("_body")
@@ -26,7 +32,14 @@ static func set_stage(gs: Node3D, seat: Vector3, stage: int) -> void:
 		mi.mesh = mi.get_meta("sack_rest")
 		return
 	if not mi.has_meta(key):
-		mi.set_meta(key, _deform(mi.get_meta("sack_rest"), mi.transform.affine_inverse() * seat, STAGES[stage]))
+		var src: Mesh = mi.get_meta("sack_rest")
+		var at := mi.transform.affine_inverse() * seat
+		var mk := [src, stage, at]
+		if not _made.has(mk):
+			if _made.size() > 32:
+				_made.clear()
+			_made[mk] = _deform(src, at, STAGES[stage])
+		mi.set_meta(key, _made[mk])
 	mi.mesh = mi.get_meta(key)
 
 

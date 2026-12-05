@@ -378,6 +378,10 @@ func _ready() -> void:
 
 	_make_trail()
 
+
+static var _scenes := {}   # glb の場所 → 読んだ形（_make_body）
+
+
 ## 見た目: フェルトの座布団を曲げ木の滑り木に載せたソリ（props/build_sled.py の glb）。寸法はこの物理に合わせてある。
 ## 焼いてある主なフェルトの色（KINDS の color）を、メインカラーに差し替える（props.gd の recolor）。
 ## glb がまだない大きさは、当たりの箱と同じ大きさの仮の箱
@@ -385,6 +389,10 @@ func _make_body() -> void:
 	var k: Dictionary = KINDS[kind]
 	var glb := "res://props/sled_%s.glb" % kind
 	if ResourceLoader.exists(glb):
+		# 読んだ形を持っておく（持っていないと、そのソリがなくなると捨てられて、次に作るとき読み直す。仲間は滑りに出るたびに
+		# 米袋のソリを作るので、1 回 5 ms ほどかかっていた。2026-12-05）
+		if not _scenes.has(glb):
+			_scenes[glb] = load(glb)
 		_body = Props.make(glb)
 		if not color().is_equal_approx(k.color):
 			Props.recolor(_body, k.color, color(), k.get("whole", false))
