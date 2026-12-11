@@ -1643,10 +1643,9 @@ func _make_world() -> void:
 	sun.rotation_degrees = Vector3(-28, -40, 0)
 	sun.light_color = Color(1.0, 0.86, 0.70)
 	sun.light_energy = 3.2
-	sun.light_angular_distance = 1.2
+	# 太陽の見かけの大きさ。前は 1.2 で、低い日の長い影が遠くでにじんで塊になっていた（2026-11-29 代表「影のクオリティ低くない？」）
+	sun.light_angular_distance = 0.5
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 110
 	sun.directional_shadow_blend_splits = true
 	sun.layers = SUN_LAYER
 	sun_light = sun
@@ -2785,6 +2784,24 @@ func _fit_canvas_cache() -> void:
 			c.want(on)
 
 
+## 影の細かさの段（設定の「影の細かさ」。画質の段が 軽い まで=粗い、ふつう=ふつう、きれい=細かい）:
+## [影の絵の大きさ px, 近くから遠くへの分け方, ふちのぼかしの質, 影を落とす遠さ m]。粗いの 4 つの値は 2026-11-29 までの影と同じ
+const SHADOW_DETAIL := [
+	[2048, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, 110.0],
+	[4096, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, RenderingServer.SHADOW_QUALITY_SOFT_LOW, 120.0],
+	[8192, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, RenderingServer.SHADOW_QUALITY_SOFT_HIGH, 140.0],
+]
+
+
+func _set_shadow_detail(i: int) -> void:
+	var d: Array = SHADOW_DETAIL[clampi(i, 0, SHADOW_DETAIL.size() - 1)]
+	RenderingServer.directional_shadow_atlas_set_size(d[0], true)
+	RenderingServer.directional_soft_shadow_filter_set_quality(d[2])
+	if sun_light:
+		sun_light.directional_shadow_mode = d[1]
+		sun_light.directional_shadow_max_distance = d[3]
+
+
 func _apply_setting(key: String, v) -> void:
 	match key:
 		"quality":
@@ -2848,6 +2865,8 @@ func _apply_setting(key: String, v) -> void:
 				env.ssil_enabled = v and calm < CALM_SSIL   # 照り返しも同じく重いので一緒に
 		"shadows":
 			if sun_light: sun_light.shadow_enabled = v
+		"shadow_detail":
+			_set_shadow_detail(int(v))
 		"hints":
 			if hud: hud.hints_on = v
 		"hud_debug":

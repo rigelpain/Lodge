@@ -20,13 +20,14 @@ const PATH := "user://settings.cfg"
 ## 重いもの（360° 映像・自分の姿の小窓・舞う雪）も止める。GPU の弱いパソコン向けのいちばん軽い段
 const QUALITY_NAMES := ["ガビガビ", "とても軽い", "軽い", "ふつう", "きれい"]
 const QUALITY := [
-	{"scale": 0.5, "ssao": false, "shadows": false, "glow": false, "gabi": true, "pip": false, "selfcam": false, "snow": false},
-	{"scale": 0.5, "ssao": false, "shadows": false, "glow": false, "gabi": false},
-	{"scale": 0.6, "ssao": false, "shadows": true, "glow": true, "gabi": false},
-	{"scale": 0.75, "ssao": true, "shadows": true, "glow": true, "gabi": false},
-	{"scale": 1.0, "ssao": true, "shadows": true, "glow": true, "gabi": false},
+	{"scale": 0.5, "ssao": false, "shadows": false, "shadow_detail": 0, "glow": false, "gabi": true, "pip": false, "selfcam": false, "snow": false},
+	{"scale": 0.5, "ssao": false, "shadows": false, "shadow_detail": 0, "glow": false, "gabi": false},
+	{"scale": 0.6, "ssao": false, "shadows": true, "shadow_detail": 0, "glow": true, "gabi": false},
+	{"scale": 0.75, "ssao": true, "shadows": true, "shadow_detail": 1, "glow": true, "gabi": false},
+	{"scale": 1.0, "ssao": true, "shadows": true, "shadow_detail": 2, "glow": true, "gabi": false},
 ]
 const QUALITY_NORMAL := 3   # ふつう
+const SHADOW_DETAIL_NAMES := ["粗い", "ふつう", "細かい"]
 const VERSION := 4   # 既定値を変えたら上げる。古い保存は、その項目だけ既定に戻す（版 4: 画質の段の先頭にガビガビを足した）
 # [鍵, 見出し, 種類, 既定, 範囲や段]
 const ITEMS := [
@@ -51,6 +52,7 @@ const ITEMS := [
 	["auto_scale", "重いときは 3D を自動で粗くして fps を保つ", "bool", true, null],   # 2026-11-19: main.gd の _auto_scale（ほかのアプリが GPU を使うときなど）
 	["ssao", "くぼみの影・色の照り返し", "bool", true, null],
 	["shadows", "影", "bool", true, null],
+	["shadow_detail", "影の細かさ", "choice", 1, SHADOW_DETAIL_NAMES],   # 2026-11-29 代表「ゲームの影も上げて」。段は main.gd の SHADOW_DETAIL
 	["glow", "明るい所の光のにじみ", "bool", true, null],
 	["gabi", "ガビガビ（荒い粒で描く。いちばん軽い）", "bool", false, null],
 	["vsync", "縦同期（画面のズレが気になるとき）", "bool", false, null],
@@ -456,6 +458,9 @@ func _load() -> void:
 	for key in values:
 		if saved_version < 3 and key.begins_with("vol_"):
 			continue   # 音量の既定を 5% に変えた（版 3）。古い保存の音量は読まない
+		if key == "shadow_detail" and not cf.has_section_key("settings", key):   # 影の細かさを足す前の保存: 選んでいた画質の段に合わせる
+			values[key] = QUALITY[clampi(int(values["quality"]), 0, QUALITY.size() - 1)].get("shadow_detail", 1)
+			continue
 		values[key] = cf.get_value("settings", key, values[key])
 		if saved_version < 4 and key == "quality":
 			values[key] = int(values[key]) + 1   # 先頭にガビガビを足したので、前の段の番号を 1 つずらす
