@@ -21,6 +21,7 @@ const Props := preload("res://props.gd")
 const Look := preload("res://look.gd")
 const Lantern := preload("res://lantern.gd")
 const Pals := preload("res://pals.gd")
+const Prefetch := preload("res://prefetch.gd")
 const PaperTent := preload("res://paper_tent.gd")
 const Ghost := preload("res://ghost.gd")
 
@@ -155,6 +156,10 @@ func _load_goods() -> void:
 		await get_tree().process_frame   # 1 コマに 1 段ずつ（全部を一度に並べると、1 コマが 50 ms ほど止まっていた。2026-11-14 測定）
 		var keys: Array = rows[t]
 		var lantern := t < 2
+		for k in keys:   # 裏で読んでいる途中なら、読み終わるまで待つ
+			await Prefetch.wait(get_tree(), Lantern.model(k) if lantern else Pals.path(k))
+		if not is_inside_tree():
+			return
 		for i in keys.size():
 			var n := keys.size()
 			var a := deg_to_rad((i - (n - 1) / 2.0) * (ARC / maxf(n - 1, 1)) if n > 1 else 0.0)
@@ -227,7 +232,10 @@ func _process(dt: float) -> void:
 	_check_t -= dt
 	if not _loaded and _check_t <= 0.0:
 		_check_t = 0.5
-		if player.global_position.distance_to(global_position) < NEAR_LOAD:
+		var d := player.global_position.distance_to(global_position)
+		if d < NEAR_LOAD + Prefetch.AHEAD:   # 品物の glb は少し遠いうちから裏で読む
+			Prefetch.want(Lantern.LOOKS.slice(0, 10).map(func(k): return Lantern.model(k)) + Pals.PERCH_ORDER.map(func(k): return Pals.path(k)))
+		if d < NEAR_LOAD:
 			_load_goods()
 	_t += dt
 	for l in _lamps:   # 光の揺らぎは毎フレーム（なめらかに）
